@@ -3,7 +3,7 @@ function productCatalog() {
     full_report: {
       productType: "full_report",
       name: "完整報告",
-      amount: Math.max(1, Math.round(Number(process.env.FULL_REPORT_PRICE_TWD || 499))),
+      amount: 300,
       entitlement: "full_report",
       description: "小資現金流完整報告"
     },

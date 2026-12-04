@@ -286,7 +286,7 @@ async function main() {
         hasCta: Boolean(document.querySelector("#contactPanel")),
         hasMotionStage: Boolean(document.querySelector("#journalExampleBar .cashflow-track")),
         hasMotionCards: document.querySelectorAll(".journal-hero [data-animate]").length === 3,
-        hasAdvancedInputEntry: text.includes("進階填寫家庭收支"),
+        hasAdvancedInputEntry: text.includes("填寫我的資料"),
         hasIg: text.includes("@chendino080077"),
         headerStatus: document.querySelector("#headerStatus")?.textContent,
         painKicker: document.querySelector("#painPoints .section-kicker")?.textContent,
@@ -421,50 +421,16 @@ async function main() {
       headerNotification: document.querySelector("#headerStatus")?.classList.contains("is-notification") || false
     }))()`);
 
-    await send(ws, "Runtime.evaluate", {
-      expression: `(() => {
-        const currentMonth = new Date().getMonth() + 1;
-        const nextMonth = currentMonth === 12 ? 1 : currentMonth + 1;
-        document.querySelector('[data-select-month="' + nextMonth + '"]')?.click();
-        const input = document.querySelector('#monthlyCashflowEditor [data-month-field="monthlyIncome"]');
-        input.value = "1234";
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      })()`
-    });
-    await wait(250);
-    const monthSwitching = await evalValue(ws, `(() => {
-      const currentMonth = new Date().getMonth() + 1;
-      const nextMonth = currentMonth === 12 ? 1 : currentMonth + 1;
-      return {
-        selectedMonth: Number(document.querySelector("#monthlyCashflowEditor .month-row")?.dataset.month || 0),
-        expectedMonth: nextMonth,
-        visibleMonthRows: document.querySelectorAll("#monthlyCashflowEditor .month-row").length,
-        activeMonthTabs: document.querySelectorAll("#monthlyCashflowEditor .month-tab.is-active").length,
-        activeHasData: document.querySelector("#monthlyCashflowEditor .month-tab.is-active")?.classList.contains("has-data") || false,
-        status: document.querySelector("#selectedMonthStatus")?.textContent || "",
-        storedMonth: Number(sessionStorage.getItem("cashflow-map-selected-month") || 0),
-        bodyOverflow: Math.max(0, document.body.scrollWidth - document.documentElement.clientWidth)
-      };
-    })()`);
-    await send(ws, "Runtime.evaluate", {
-      expression: `(() => {
-        const annualIncome = document.querySelector("#monthlyIncome");
-        annualIncome.value = "43000";
-        annualIncome.dispatchEvent(new Event("input", { bubbles: true }));
-      })()`
-    });
-    await wait(200);
+    const monthSwitching = await evalValue(ws, `({
+      annualRemoved: !document.querySelector('#monthlyIncome') && !document.querySelector('#applyProfileToMonthsBtn'),
+      monthEditorRemoved: !document.querySelector('#monthlyCashflowEditor'),
+      ledgerEntryAvailable: Boolean(document.querySelector('#quickLedgerForm')),
+      bodyOverflow: Math.max(0,document.body.scrollWidth-document.documentElement.clientWidth)
+    })`);
     const annualBudgetSync = await evalValue(ws, `(() => {
-      const currentMonth = new Date().getMonth() + 1;
-      const nextMonth = currentMonth === 12 ? 1 : currentMonth + 1;
-      const result = {
-        currentMonthIncome: Number(state.monthlyCashflows[currentMonth]?.monthlyIncome || 0),
-        overriddenMonthIncome: Number(state.monthlyCashflows[nextMonth]?.monthlyIncome || 0)
-      };
-      const annualIncome = document.querySelector("#monthlyIncome");
-      annualIncome.value = "42000";
-      annualIncome.dispatchEvent(new Event("input", { bubbles: true }));
-      return result;
+      const originalMonths=JSON.stringify(state.monthlyCashflows),originalSummary=JSON.stringify(state.reportMeta.lineSummary);
+      const savings=document.querySelector('#cashSavings');savings.value='100000';savings.dispatchEvent(new Event('input',{bubbles:true}));
+      return {monthsUnchanged:JSON.stringify(state.monthlyCashflows)===originalMonths,ledgerUnchanged:JSON.stringify(state.reportMeta.lineSummary)===originalSummary};
     })()`);
     const detailedValidationCleared = await evalValue(ws, `(() => {
       state.profile.monthlyIncome = 42000;
@@ -528,32 +494,6 @@ async function main() {
     await wait(1200);
     if(await evalValue(ws,`document.querySelector(".view.is-active")?.id`) !== "dashboardView")throw Error("Member onboarding must return to dashboard");
     await send(ws,"Runtime.evaluate",{expression:`goTo("freeReportView")`});
-    const freeReport = await evalValue(ws, `(() => {
-      const text = document.querySelector("#freeReport")?.innerText || "";
-      const workspaceNav = document.querySelector("#freeReport > .workspace-nav");
-      return {
-        activeView: document.querySelector(".view.is-active")?.id,
-        hasWorkspaceNav: Boolean(workspaceNav),
-        workspaceNavDisplay: workspaceNav ? getComputedStyle(workspaceNav).display : "missing",
-        hasMissingEtfPrompt: text.includes("需先填 ETF 部位") && text.includes("補 ETF 部位配置"),
-        hasPrescription: text.includes("本月最該做的 3 件事"),
-        hasFirstAction: text.includes("先處理"),
-        hasAllocation: text.includes("月投入配置"),
-        hasAvoid: text.includes("先不要做"),
-        hasNumbers: /5,000|10,000|NT|\\$/.test(text),
-        hasLineSyncPanel: Boolean(document.querySelector("#freeReport .line-sync-panel")),
-        hasLineBindingAction: Boolean(document.querySelector("#freeReport #createLineBindingBtn")),
-        hasHeaderSalesButton: Boolean(document.querySelector("#freeReportView > .section-title [data-goto='upgradeView']")),
-        cashflowMetricCount: document.querySelectorAll("#freeReport .report-cashflow-grid article").length,
-        upgradeButtonCount: document.querySelectorAll("#freeReport .report-upgrade-cta [data-goto='upgradeView']").length,
-        scoreOrder: [...document.querySelectorAll("#freeReport [data-report-block]")].findIndex((item) => item.dataset.reportBlock === "score"),
-        cashflowOrder: [...document.querySelectorAll("#freeReport [data-report-block]")].findIndex((item) => item.dataset.reportBlock === "cashflow"),
-        actionsOrder: [...document.querySelectorAll("#freeReport [data-report-block]")].findIndex((item) => item.dataset.reportBlock === "actions"),
-        upgradeOrder: [...document.querySelectorAll("#freeReport [data-report-block]")].findIndex((item) => item.dataset.reportBlock === "upgrade"),
-        detailPanelShadow: getComputedStyle(document.querySelector("#freeReport .report-detail-stack .panel")).boxShadow,
-        bodyOverflow: Math.max(0, document.body.scrollWidth - document.documentElement.clientWidth)
-      };
-    })()`);
 
     await send(ws, "Runtime.evaluate", {
       expression: `(() => {
@@ -596,15 +536,42 @@ async function main() {
       })()`
     });
     await wait(350);
+    const freeReport = await evalValue(ws, `(() => {
+      const text = document.querySelector("#freeReport")?.innerText || "";
+      const workspaceNav = document.querySelector("#freeReport > .workspace-nav");
+      return {
+        activeView: document.querySelector(".view.is-active")?.id,
+        hasWorkspaceNav: Boolean(workspaceNav),
+        workspaceNavDisplay: workspaceNav ? getComputedStyle(workspaceNav).display : "missing",
+        hasMissingEtfPrompt: Boolean(document.querySelector("#freeReport .report-missing-holdings")),
+        hasPrescription: text.includes("本月最該做的 3 件事"),
+        hasFirstAction: text.includes("先處理"),
+        hasAllocation: text.includes("月投入配置"),
+        hasAvoid: text.includes("先不要做"),
+        hasNumbers: /5,000|10,000|NT|\\$/.test(text),
+        hasLineSyncPanel: Boolean(document.querySelector("#freeReport .line-sync-panel")),
+        hasLineBindingAction: Boolean(document.querySelector("#freeReport #createLineBindingBtn")),
+        hasHeaderSalesButton: Boolean(document.querySelector("#freeReportView > .section-title [data-goto='upgradeView']")),
+        cashflowMetricCount: document.querySelectorAll("#freeReport .report-cashflow-grid article").length,
+        upgradeButtonCount: document.querySelectorAll("#freeReport .report-upgrade-cta [data-goto='upgradeView']").length,
+        scoreOrder: [...document.querySelectorAll("#freeReport [data-report-block]")].findIndex((item) => item.dataset.reportBlock === "score"),
+        cashflowOrder: [...document.querySelectorAll("#freeReport [data-report-block]")].findIndex((item) => item.dataset.reportBlock === "cashflow"),
+        actionsOrder: [...document.querySelectorAll("#freeReport [data-report-block]")].findIndex((item) => item.dataset.reportBlock === "actions"),
+        upgradeOrder: [...document.querySelectorAll("#freeReport [data-report-block]")].findIndex((item) => item.dataset.reportBlock === "upgrade"),
+        detailPanelShadow: document.querySelector("#freeReport .report-detail-stack .panel") ? getComputedStyle(document.querySelector("#freeReport .report-detail-stack .panel")).boxShadow : "missing",
+        bodyOverflow: Math.max(0, document.body.scrollWidth - document.documentElement.clientWidth)
+      };
+    })()`);
+
     const lineApplied = await evalValue(ws, `(() => {
       const month = new Date().getMonth() + 1;
       const row = document.querySelector('.month-row[data-month="' + month + '"]');
       const holdingRows = [...document.querySelectorAll("#holdingEditor .holding-row")];
       const holding = holdingRows.find((item) => item.querySelector('[data-field="ticker"]')?.value === "0056");
       return {
-        income: Number(row?.querySelector('[data-month-field="monthlyIncome"]')?.value || 0),
-        expense: Number(row?.querySelector('[data-month-field="fixedExpense"]')?.value || 0),
-        investment: Number(row?.querySelector('[data-month-field="monthlyInvestment"]')?.value || 0),
+        income: dashboardSnapshot().actual.income,
+        expense: dashboardSnapshot().actual.expense,
+        investment: dashboardSnapshot().actual.investment,
         ticker: holding?.querySelector('[data-field="ticker"]')?.value || "",
         lineLots: holding?.querySelectorAll(".lot-row").length || 0,
         editable: !holding?.querySelector("[data-holding-amount]")?.readOnly,
@@ -626,17 +593,17 @@ async function main() {
     const dashboard = await evalValue(ws, `(() => ({
       activeView: document.querySelector(".view.is-active")?.id,
       period: document.querySelector("#dashboardPeriod")?.textContent || "",
-      income: document.querySelector('[data-dashboard-metric="income"] strong')?.textContent || "",
-      investmentIncome: document.querySelector('[data-dashboard-metric="investment-income"] strong')?.textContent || "",
-      expense: document.querySelector('[data-dashboard-metric="expense"] strong')?.textContent || "",
-      investment: document.querySelector('[data-dashboard-metric="investment"] strong')?.textContent || "",
-      remaining: document.querySelector('[data-dashboard-metric="remaining"] strong')?.textContent || "",
+      income: document.querySelector('#dashboardContent .report-cashflow-grid article:nth-child(1) strong')?.textContent || "",
+      investmentIncome: document.querySelector('#dashboardContent .report-cashflow-summary')?.textContent || "",
+      expense: document.querySelector('#dashboardContent .report-cashflow-grid article:nth-child(2) strong')?.textContent || "",
+      investment: document.querySelector('#dashboardContent .report-cashflow-summary')?.textContent || "",
+      remaining: document.querySelector('#dashboardContent .report-cashflow-grid article:nth-child(3) strong')?.textContent || "",
       budgetRemaining: document.querySelector('.dashboard-budget-comparison > div:nth-child(1) strong')?.textContent || "",
       actualRemaining: document.querySelector('.dashboard-budget-comparison > div:nth-child(2) strong')?.textContent || "",
       variance: document.querySelector('.dashboard-budget-comparison > div:nth-child(3) strong')?.textContent || "",
-      recentEntries: document.querySelectorAll("#dashboardRecentEntries .dashboard-entry").length,
-      recentAmounts: [...document.querySelectorAll("#dashboardRecentEntries .dashboard-entry td:last-child")].map((item) => item.textContent || ""),
-      reminderCount: document.querySelectorAll(".dashboard-reminder").length,
+      recentEntries: document.querySelectorAll("#dashboardRecentEntries .journal-ledger tbody tr").length,
+      recentAmounts: [...document.querySelectorAll("#dashboardRecentEntries .journal-ledger tbody tr td:nth-child(3)")].map((item) => item.textContent || ""),
+      reminderCount: document.querySelectorAll("#dashboardContent .report-cashflow-summary > p").length,
       categoryBreakdowns: document.querySelectorAll("#dashboardRecentEntries .ledger-breakdowns details").length,
       expenseCategorySummaryRows: document.querySelectorAll("#dashboardRecentEntries .expense-category-bar").length,
       expenseCategorySummaryText: document.querySelector("#dashboardRecentEntries .expense-category-overview")?.innerText || "",
@@ -689,11 +656,11 @@ async function main() {
         };
         renderDashboard();
         window.__emptyActualDashboard = {
-          status: document.querySelector('.dashboard-mode-note .dashboard-status')?.textContent || "",
-          metrics: [...document.querySelectorAll('.dashboard-metric strong')].map((item) => item.textContent || ""),
+          status: document.querySelector('#dashboardContent .report-cashflow-summary > p')?.textContent || "",
+          metrics: [...document.querySelectorAll('#dashboardContent .report-cashflow-grid strong')].map((item) => item.textContent || ""),
           actualRemaining: document.querySelector('.dashboard-budget-comparison > div:nth-child(2) strong')?.textContent || "",
           variance: document.querySelector('.dashboard-budget-comparison > div:nth-child(3) strong')?.textContent || "",
-          ledgerStatus: document.querySelector('#dashboardRecentEntries .dashboard-status')?.textContent || ""
+          ledgerStatus: document.querySelector('#dashboardRecentEntries > p:last-child')?.textContent || ""
         };
         state.reportMeta.lineSummary = {
           ...savedSummary,
@@ -708,8 +675,8 @@ async function main() {
         };
         renderDashboard();
         window.__expenseOnlyDashboard = {
-          income: document.querySelector('[data-dashboard-metric="income"] strong')?.textContent || "",
-          incomeNote: document.querySelector('[data-dashboard-metric="income"] small')?.textContent || "",
+          income: document.querySelector('#dashboardContent .report-cashflow-grid article:nth-child(1) strong')?.textContent || "",
+          incomeNote: document.querySelector('#dashboardContent .report-cashflow-summary > p')?.textContent || "",
           variance: document.querySelector('.dashboard-budget-comparison > div:nth-child(3) strong')?.textContent || "",
           varianceNote: document.querySelector('.dashboard-budget-comparison > div:nth-child(3) small')?.textContent || "",
           categoryRows: document.querySelectorAll('#dashboardRecentEntries .expense-category-bar').length
@@ -745,17 +712,11 @@ async function main() {
       prices: [...document.querySelectorAll("#upgradeView .plan-card .price")].map((item) => item.textContent.trim()),
       hasFreeActionButton: Boolean(document.querySelector('#upgradeView [data-plan="free"]')),
       freeStatus: document.querySelector("#upgradeView .plan-card .plan-status")?.textContent.trim() || "",
-      consultingPrice: [...document.querySelectorAll("#upgradeView .plan-card")].find((card) => card.querySelector("h3")?.textContent.includes("一對一"))?.querySelector(".price")?.textContent.trim() || "",
-      consultingAction: document.querySelector('#upgradeView [data-plan="consulting"]')?.textContent.trim() || "",
-      fullReportAction: document.querySelector('#upgradeView [data-plan="paid"]')?.textContent.trim() || "",
-      disabledPaymentButtons: document.querySelectorAll('#upgradeView [data-plan]:disabled').length,
-      hasLinePayPendingNotice: document.querySelector("#upgradeView")?.innerText.includes("完整功能採會員手動開通，持續有效至撤銷") || false,
-      hasNoChargeNotice: document.querySelector("#upgradeView")?.innerText.includes("本網站暫不提供線上付款") || false,
-      hasDepositInclusion: document.querySelector("#upgradeView")?.innerText.includes("訂金 NT$200 已包含在總費用內") || false,
-      hasBalance: document.querySelector("#upgradeView")?.innerText.includes("尾款 NT$1,300") || false,
-      hasUnconfiguredLine: document.querySelector("#upgradeView")?.innerText.includes("LINE 尚未設定") || false,
-      lineBookingCount: [...document.querySelectorAll("#upgradeView .consultation-booking-panel a")].filter((item) => item.textContent.includes("LINE")).length,
-      igBookingCount: [...document.querySelectorAll("#upgradeView .consultation-booking-panel a")].filter((item) => item.textContent.includes("IG")).length,
+      fullReportAction: document.querySelector('#manualPaymentOpen')?.textContent.trim() || '',
+      lifetimeCopy: document.querySelector('#plans')?.textContent.includes('新增或修改收支、持股後，仍可查看更新的完整報告。'),
+      consultingPrice: document.querySelector('#plans > details')?.textContent.includes('NT$1,500'),
+      consultationSeparate: document.querySelector('#plans > details')?.textContent.includes('分開預約'),
+      igBookingCount: [...document.querySelectorAll('#plans > details a')].filter(e=>e.textContent.includes('IG')).length,
       bodyOverflow: Math.max(0, document.body.scrollWidth - document.documentElement.clientWidth)
     }))()`);
     await send(ws, "Runtime.evaluate", {
@@ -776,7 +737,7 @@ async function main() {
       activeView: document.querySelector(".view.is-active")?.id,
       reportId: state.reportMeta?.reportId || null,
       hasSessionAccess: Boolean(authState.authenticated && authState.user?.id),
-      income: Number(document.querySelector("#monthlyIncome")?.value || 0)
+      income: Number(state.profile.monthlyIncome || 0)
     }))()`);
 
     // Invalidate the old document's ready flag before the second F5, too.
@@ -789,7 +750,7 @@ async function main() {
       activeView: document.querySelector(".view.is-active")?.id,
       activeBottomTabs: document.querySelectorAll(".member-nav-item.is-active").length,
       activeBottomLabel: document.querySelector(".member-nav-item.is-active span:last-child")?.textContent || "",
-      hasMetrics: document.querySelectorAll("#dashboardView .dashboard-metric").length === 5,
+      hasMetrics: document.querySelectorAll("#dashboardView .report-cashflow-grid article").length === 3,
       bodyOverflow: Math.max(0, document.body.scrollWidth - document.documentElement.clientWidth)
     }))()`);
 
@@ -839,9 +800,9 @@ async function main() {
         state.reportMeta.lineSummary = { linked: true };
         apiRequest = async (url, options) => { saved.push(JSON.parse(options.body).settings); return { ok: true }; };
         goTo("inputView");
-        const income = document.querySelector("#monthlyIncome");
-        income.value = "72000"; income.dispatchEvent(new Event("input", { bubbles: true }));
-        document.querySelector("#applyProfileToMonthsBtn").click();
+        const originalMonths=JSON.stringify(state.monthlyCashflows);
+        const savings = document.querySelector("#cashSavings");
+        savings.value = "72000"; savings.dispatchEvent(new Event("input", { bubbles: true }));
         state.holdings = [];
         renderHoldings();
         await Promise.resolve();
@@ -864,15 +825,15 @@ async function main() {
         const oldReport = { id: "old", payload: { input: { profile: { monthlyIncome: 10000 }, holdings: [{ ticker: "0056", type: "ETF", amount: 5000 }], monthlyCashflows: {} } } };
         const cashflow = { linked: true, month: "2026-09", profile: { updatedAt: "now" }, holdings: [], financialSettings: latest };
         applyMemberBootstrap({ report: oldReport, cashflow });
-        const restored = state.profile.monthlyIncome === 72000 && state.monthlyCashflows[12].monthlyIncome === 72000 && state.holdings.length === 0;
-        state.profile.monthlyIncome = 73000;
+        const restored = state.profile.cashSavings === 72000 && JSON.stringify(state.monthlyCashflows) === originalMonths && state.holdings.length === 0;
+        state.profile.cashSavings = 73000;
         apiRequest = async () => { throw new Error("synthetic offline"); };
         const failed = !(await syncWebFinancialData({ silent: true }));
         const failureVisible = document.querySelector("#financialSaveStatus").dataset.status === "error" && !saveButton.disabled;
         // Simulate same-account reload from the actual browser storage, then stale bootstrap.
         state = normalizeState(JSON.parse(localStorage.getItem(storageKey)));
         applyMemberBootstrap({ report: oldReport, cashflow });
-        const draftSurvives = state.profile.monthlyIncome === 73000 && hasUnsyncedFinancialDraft();
+        const draftSurvives = state.profile.cashSavings === 73000 && hasUnsyncedFinancialDraft();
         apiRequest = async (url, options) => { saved.push(JSON.parse(options.body).settings); return { ok: true }; };
         const retry = await syncWebFinancialData({ silent: true });
         let releaseSave;
@@ -891,7 +852,7 @@ async function main() {
         await saveAllFinancialChanges();
         const localOnlyVisible = document.querySelector("#financialSaveStatus").dataset.status === "local" && document.querySelector("#financialSaveStatus").textContent.includes("此瀏覽器");
         const panelFits = document.querySelector(".financial-save-panel").getBoundingClientRect().right <= document.documentElement.clientWidth;
-        return { synced, savingVisible, repeatedClickBlocked, savedVisible, failureVisible, localOnlyVisible, panelFits, restored, failed, draftSurvives, retry, deleteWaitedForSave, deletionClearedDraft, emptyEtfSaved: latest.holdings.length === 0, allMonthsSaved: latest.monthlyCashflows[12].monthlyIncome === 72000 };
+        return { synced, savingVisible, repeatedClickBlocked, savedVisible, failureVisible, localOnlyVisible, panelFits, restored, failed, draftSurvives, retry, deleteWaitedForSave, deletionClearedDraft, emptyEtfSaved: latest.holdings.length === 0, historicalMonthsPreserved: JSON.stringify(latest.monthlyCashflows) === originalMonths };
       } finally {
         clearTimeout(financialSaveTimer);
         apiRequest = originalApi; window.confirm = originalConfirm; state = originalState; Object.assign(authState, originalAuth);
@@ -1000,223 +961,204 @@ async function main() {
       f5Persistence,
       dashboardF5Persistence,
       database,
-      passed: ['nameResolved','autoYield','independentComparison','sameDateBase','widthFits','keyboardFocus','missingYield','emptyClears'].every(key=>etfCustomer[key])
-        && JSON.stringify(etfCustomer.fullHeldRows)===JSON.stringify([{ticker:'0050',open:true,rows:100},{ticker:'0056',open:true,rows:100}])
-        && JSON.stringify(etfCustomer.heldPriceRows)===JSON.stringify(['0050','0056'])
-        && Object.values(financialPersistence).every(Boolean) && consoleErrors.length === 0
-        && runtimeErrors.length === 0
-        && failures.length === 0
-        && badResponses.length === 0
-        && landing.activeView === "landingView"
-        && landing.brand === "Chen Dino"
-        && landing.heroTitle.includes("理財，是為了好好生活")
-        && landing.hasPain
-        && landing.hasSolution
-        && landing.hasFlow
-        && landing.hasServices
-        && landing.hasTestimonials
-        && landing.hasCta
-        && landing.hasMotionStage
-        && landing.hasMotionCards
-        && landing.hasAdvancedInputEntry
-        && landing.hasIg
-        && landing.headerStatus === "首次現金流健檢"
-        && landing.painKicker === "常見現金流困境"
-        && landing.painTitle === "錢的事，一次整理一點就好。"
-        && landing.solutionTitle === "從五個小問題，開始認識自己的現金流。"
-        && landing.quickCheckTitle === "現金流基礎評估"
-        && landing.serviceTitle === "從基礎健檢到完整規劃，依需求取得合適分析"
-        && landing.testimonialTitle === "清楚的分析流程，協助使用者掌握下一步"
-        && landing.contactTitle === "進一步釐清您的現金流與資產配置"
-        && landing.formQuestionTitles.join("|") === [
+      checks: Object.fromEntries([
+        ["['nameResolved','autoYield','independentComparison','sameDateBase','widthFits','keyboardFocus','missingYield','emptyClears'].every(key=>etfCustomer[key])", Boolean(['nameResolved','autoYield','independentComparison','sameDateBase','widthFits','keyboardFocus','missingYield','emptyClears'].every(key=>etfCustomer[key]))] ,
+        ["JSON.stringify(etfCustomer.fullHeldRows)===JSON.stringify([{ticker:'0050',open:true,rows:100},{ticker:'0056',open:true,rows:100}])", Boolean(JSON.stringify(etfCustomer.fullHeldRows)===JSON.stringify([{ticker:'0050',open:true,rows:100},{ticker:'0056',open:true,rows:100}]))] ,
+        ["JSON.stringify(etfCustomer.heldPriceRows)===JSON.stringify(['0050','0056'])", Boolean(JSON.stringify(etfCustomer.heldPriceRows)===JSON.stringify(['0050','0056']))] ,
+        ["Object.values(financialPersistence).every(Boolean) && consoleErrors.length === 0", Boolean(Object.values(financialPersistence).every(Boolean) && consoleErrors.length === 0)] ,
+        ["runtimeErrors.length === 0", Boolean(runtimeErrors.length === 0)] ,
+        ["failures.length === 0", Boolean(failures.length === 0)] ,
+        ["badResponses.length === 0", Boolean(badResponses.length === 0)] ,
+        ["landing.activeView === \"landingView\"", Boolean(landing.activeView === "landingView")] ,
+        ["landing.brand === \"Chen Dino\"", Boolean(landing.brand === "Chen Dino")] ,
+        ["landing.heroTitle.includes(\"理財，是為了好好生活\")", Boolean(landing.heroTitle.includes("理財，是為了好好生活"))] ,
+        ["landing.hasPain", Boolean(landing.hasPain)] ,
+        ["landing.hasSolution", Boolean(landing.hasSolution)] ,
+        ["landing.hasFlow", Boolean(landing.hasFlow)] ,
+        ["landing.hasServices", Boolean(landing.hasServices)] ,
+        ["landing.hasTestimonials", Boolean(landing.hasTestimonials)] ,
+        ["landing.hasCta", Boolean(landing.hasCta)] ,
+        ["landing.hasMotionStage", Boolean(landing.hasMotionStage)] ,
+        ["landing.hasMotionCards", Boolean(landing.hasMotionCards)] ,
+        ["landing.hasAdvancedInputEntry", Boolean(landing.hasAdvancedInputEntry)] ,
+        ["landing.hasIg", Boolean(landing.hasIg)] ,
+        ["landing.headerStatus === \"首次現金流健檢\"", Boolean(landing.headerStatus === "首次現金流健檢")] ,
+        ["landing.painKicker === \"常見現金流困境\"", Boolean(landing.painKicker === "常見現金流困境")] ,
+        ["landing.painTitle === \"錢的事，一次整理一點就好。\"", Boolean(landing.painTitle === "錢的事，一次整理一點就好。")] ,
+        ["landing.solutionTitle === \"從五個小問題，開始認識自己的現金流。\"", Boolean(landing.solutionTitle === "從五個小問題，開始認識自己的現金流。")] ,
+        ["landing.quickCheckTitle === \"現金流基礎評估\"", Boolean(landing.quickCheckTitle === "現金流基礎評估")] ,
+        ["landing.serviceTitle === \"從基礎健檢到完整規劃，依需求取得合適分析\"", Boolean(landing.serviceTitle === "從基礎健檢到完整規劃，依需求取得合適分析")] ,
+        ["landing.testimonialTitle === \"清楚的分析流程，協助使用者掌握下一步\"", Boolean(landing.testimonialTitle === "清楚的分析流程，協助使用者掌握下一步")] ,
+        ["landing.contactTitle === \"進一步釐清您的現金流與資產配置\"", Boolean(landing.contactTitle === "進一步釐清您的現金流與資產配置")] ,
+        ["landing.formQuestionTitles.join(\"|\") === [\n          \"請填寫每月平均收入\",\n          \"請估算每月必要支出\",\n          \"請填寫目前可運用存款\",\n          \"請評估貸款與保險支出壓力\",\n          \"請選擇目前優先改善的財務目標\",\n          \"確認資料保存並產生健檢報告\"\n        ].join(\"|\")", Boolean(landing.formQuestionTitles.join("|") === [
           "請填寫每月平均收入",
           "請估算每月必要支出",
           "請填寫目前可運用存款",
           "請評估貸款與保險支出壓力",
           "請選擇目前優先改善的財務目標",
           "確認資料保存並產生健檢報告"
-        ].join("|")
-        && landing.memberTitles.join("|") === [
+        ].join("|"))] ,
+        ["landing.memberTitles.join(\"|\") === [\n          \"把這個月，看得更清楚。\",\n          \"我的資料與投資\",\n          \"現金流健檢報告\",\n          \"專業分析方案\",\n          \"完整財務分析報告\",\n          \"資產成長模擬\",\n          \"現金流與配息月曆\"\n        ].join(\"|\")", Boolean(landing.memberTitles.join("|") === [
           "把這個月，看得更清楚。",
-          "一起，把生活安排好。",
+          "我的資料與投資",
           "現金流健檢報告",
           "專業分析方案",
           "完整財務分析報告",
           "資產成長模擬",
           "現金流與配息月曆"
-        ].join("|")
-        && !landing.internalCopyLeaked
-        && landing.headerHeight <= 130
-        && landing.heroFontSize >= 29
-        && landing.heroImageLoaded
-        && landing.contactReadable
-        && landing.bodyOverflow === 0
-        && requiredValidation.step === "1"
-        && requiredValidation.errorsVisible
-        && requiredValidation.errorCount >= 1
-        && advancedInput.activeView === "inputView"
-        && advancedInput.hasMonthlyEditor
-        && advancedInput.visibleMonthRows === 1
-        && advancedInput.monthTabCount === 12
-        && advancedInput.activeMonthTabs === 1
-        && advancedInput.activeMonth === new Date().getMonth() + 1
-        && advancedInput.hasHoldingEditor
-        && advancedInput.panelBackdrop === "none"
-        && advancedInput.title === "一起，把生活安排好。"
-        && simpleHoldingEditor.addButtonLabel.includes("新增部位")
-        && simpleHoldingEditor.primaryInputCount === 2
-        && simpleHoldingEditor.ticker === "00919"
-        && simpleHoldingEditor.amount === 10000
-        && simpleHoldingEditor.identity.includes("系統已帶入")
-        && !simpleHoldingEditor.identity.includes("等待輸入代號")
-        && !simpleHoldingEditor.advancedOpen
-        && simpleHoldingEditor.typeLocked
-        && simpleHoldingEditor.yieldLocked
-        // Real official coverage changes over time; verify the bound value or the
-        // pending state. The synthetic missingYield case separately forces a gap.
-        && (simpleHoldingEditor.officialYield === null
+        ].join("|"))] ,
+        ["!landing.internalCopyLeaked", Boolean(!landing.internalCopyLeaked)] ,
+        ["landing.headerHeight <= 130", Boolean(landing.headerHeight <= 130)] ,
+        ["landing.heroFontSize >= 29", Boolean(landing.heroFontSize >= 29)] ,
+        ["landing.heroImageLoaded", Boolean(landing.heroImageLoaded)] ,
+        ["landing.contactReadable", Boolean(landing.contactReadable)] ,
+        ["landing.bodyOverflow === 0", Boolean(landing.bodyOverflow === 0)] ,
+        ["requiredValidation.step === \"1\"", Boolean(requiredValidation.step === "1")] ,
+        ["requiredValidation.errorsVisible", Boolean(requiredValidation.errorsVisible)] ,
+        ["requiredValidation.errorCount >= 1", Boolean(requiredValidation.errorCount >= 1)] ,
+        ["advancedInput.activeView === \"inputView\"", Boolean(advancedInput.activeView === "inputView")] ,
+        ["!advancedInput.hasMonthlyEditor", Boolean(!advancedInput.hasMonthlyEditor)] ,
+        ["advancedInput.visibleMonthRows === 0", Boolean(advancedInput.visibleMonthRows === 0)] ,
+        ["advancedInput.monthTabCount === 0", Boolean(advancedInput.monthTabCount === 0)] ,
+        ["advancedInput.activeMonthTabs === 0", Boolean(advancedInput.activeMonthTabs === 0)] ,
+        ["advancedInput.activeMonth === 0", Boolean(advancedInput.activeMonth === 0)] ,
+        ["advancedInput.hasHoldingEditor", Boolean(advancedInput.hasHoldingEditor)] ,
+        ["advancedInput.panelBackdrop === \"none\"", Boolean(advancedInput.panelBackdrop === "none")] ,
+        ["advancedInput.title === \"我的資料與投資\"", Boolean(advancedInput.title === "我的資料與投資")] ,
+        ["simpleHoldingEditor.addButtonLabel.includes(\"新增部位\")", Boolean(simpleHoldingEditor.addButtonLabel.includes("新增部位"))] ,
+        ["simpleHoldingEditor.primaryInputCount === 2", Boolean(simpleHoldingEditor.primaryInputCount === 2)] ,
+        ["simpleHoldingEditor.ticker === \"00919\"", Boolean(simpleHoldingEditor.ticker === "00919")] ,
+        ["simpleHoldingEditor.amount === 10000", Boolean(simpleHoldingEditor.amount === 10000)] ,
+        ["simpleHoldingEditor.identity.includes(\"系統已帶入\")", Boolean(simpleHoldingEditor.identity.includes("系統已帶入"))] ,
+        ["!simpleHoldingEditor.identity.includes(\"等待輸入代號\")", Boolean(!simpleHoldingEditor.identity.includes("等待輸入代號"))] ,
+        ["!simpleHoldingEditor.advancedOpen", Boolean(!simpleHoldingEditor.advancedOpen)] ,
+        ["simpleHoldingEditor.typeLocked", Boolean(simpleHoldingEditor.typeLocked)] ,
+        ["simpleHoldingEditor.yieldLocked", Boolean(simpleHoldingEditor.yieldLocked)] ,
+        ["(simpleHoldingEditor.officialYield === null\n          ? simpleHoldingEditor.identity.includes(\"配息資料待補\") && simpleHoldingEditor.yieldInput === \"\"\n          : Number(simpleHoldingEditor.yieldInput) === simpleHoldingEditor.officialYield\n            && simpleHoldingEditor.identity.includes(simpleHoldingEditor.officialYieldStatus === \"non_distributing\" ? \"官方確認不配息\" : \"近12個月配息殖利率\"))", Boolean((simpleHoldingEditor.officialYield === null
           ? simpleHoldingEditor.identity.includes("配息資料待補") && simpleHoldingEditor.yieldInput === ""
           : Number(simpleHoldingEditor.yieldInput) === simpleHoldingEditor.officialYield
-            && simpleHoldingEditor.identity.includes(simpleHoldingEditor.officialYieldStatus === "non_distributing" ? "官方確認不配息" : "近12個月配息殖利率"))
-        && simpleHoldingEditor.storedAmount === 10000
-        && simpleHoldingEditor.lotAmount === 10000
-        && simpleHoldingEditor.bodyOverflow === 0
-        && (!mobileViewport || notificationBehavior.headerText.includes("通知不遮擋內容"))
-        && notificationBehavior.desktopToastCount === (mobileViewport ? 0 : 1)
-        && notificationBehavior.headerNotification === mobileViewport
-        && notificationBehavior.bodyOverflow === 0
-        && notificationRestored.desktopToastCount === 0
-        && !notificationRestored.headerNotification
-        && monthSwitching.selectedMonth === monthSwitching.expectedMonth
-        && monthSwitching.visibleMonthRows === 1
-        && monthSwitching.activeMonthTabs === 1
-        && monthSwitching.activeHasData
-        && monthSwitching.status === "本月已調整"
-        && monthSwitching.storedMonth === monthSwitching.expectedMonth
-        && monthSwitching.bodyOverflow === 0
-        && annualBudgetSync.currentMonthIncome === 43000
-        && annualBudgetSync.overriddenMonthIncome === 1234
-        && detailedValidationCleared
-        && consentStep.step === "6"
-        && consentStep.consentVisible
-        && consentErrorLayout.visible
-        && consentErrorLayout.gap >= 20
-        && consentErrorLayout.bodyOverflow === 0
-        && consentErrorCleared
-        && freeReport.activeView === "freeReportView"
-        && freeReport.hasWorkspaceNav
-        && (mobileViewport ? freeReport.workspaceNavDisplay === "none" : freeReport.workspaceNavDisplay !== "none")
-        && freeReport.hasMissingEtfPrompt
-        && freeReport.hasPrescription
-        && freeReport.hasFirstAction
-        && freeReport.hasAllocation
-        && freeReport.hasAvoid
-        && freeReport.hasNumbers
-        && freeReport.hasLineSyncPanel
-        && !freeReport.hasLineBindingAction
-        && !freeReport.hasHeaderSalesButton
-        && freeReport.cashflowMetricCount === 4
-        && freeReport.upgradeButtonCount === 1
-        && freeReport.scoreOrder >= 0
-        && freeReport.cashflowOrder > freeReport.scoreOrder
-        && freeReport.actionsOrder > freeReport.cashflowOrder
-        && freeReport.upgradeOrder > freeReport.actionsOrder
-        && freeReport.detailPanelShadow === "none"
-        && freeReport.bodyOverflow === 0
-        && lineApplied.income === 42000
-        && lineApplied.expense === 33000
-        && lineApplied.investment === 8000
-        && lineApplied.ticker === "0056"
-        && lineApplied.editable
-        && lineApplied.lineLots === 1
-        && lineApplied.lineAmount === 10000
-        && lineApplied.recentEntries === 2
-        && lineApplied.categoryBreakdowns === 2
-        && lineApplied.privacyDelete
-        && dashboard.activeView === "dashboardView"
-        && dashboard.period.includes("年")
-        && /50,000/.test(dashboard.income)
-        && /800/.test(dashboard.investmentIncome)
-        && /65/.test(dashboard.expense)
-        && /10,000/.test(dashboard.investment)
-        && /40,735/.test(dashboard.remaining)
-        && /1,000/.test(dashboard.budgetRemaining)
-        && /40,735/.test(dashboard.actualRemaining)
-        && /39,735/.test(dashboard.variance)
-        && dashboard.recentEntries === 2
-        && dashboard.recentAmounts.some((value) => /\+.*800/.test(value))
-        && dashboard.recentAmounts.some((value) => /−.*10,000/.test(value))
-        && dashboard.reminderCount >= 1
-        && dashboard.categoryBreakdowns === 2
-        && dashboard.expenseCategorySummaryRows === 1
-        && dashboard.expenseCategorySummaryText.includes("伙食")
-        && dashboard.expenseCategorySummaryText.includes("100%")
-        && dashboard.budgetComparison === 3
-        && dashboard.bottomNavCount === 5
-        && dashboard.bottomNavDisplay === (mobileViewport ? "grid" : "none")
-        && dashboard.activeBottomTabs === 1
-        && dashboard.activeBottomLabel === "總覽"
-        && dashboard.headerHeight <= 66
-        && dashboard.bodyOverflow === 0
-        && emptyActualDashboard.status === "本月尚無實際帳"
-        && emptyActualDashboard.metrics.length === 5
-        && emptyActualDashboard.metrics.every((value) => value === "—")
-        && emptyActualDashboard.actualRemaining === "尚無實際帳"
-        && emptyActualDashboard.variance === "開始記帳後顯示"
-        && emptyActualDashboard.ledgerStatus === "本月無資料"
-        && expenseOnlyDashboard.income === "尚未記錄"
-        && expenseOnlyDashboard.incomeNote.includes("未自動帶入")
-        && expenseOnlyDashboard.variance === "等待實際收入後比較"
-        && expenseOnlyDashboard.varianceNote.includes("不會自動帶入實際帳")
-        && expenseOnlyDashboard.categoryRows === 2
-        && ledgerNavigation.activeView === "dashboardView"
-        && ledgerNavigation.activeBottomTabs === 1
-        && ledgerNavigation.activeBottomLabel === "記帳"
-        && workspaceJump.activeView === "inputView"
-        && workspaceJump.hasEtfSection
-        && workspaceJump.hasHoldingEditor
-        && workspaceJump.hasBackHome
-        && workspaceJump.hasDashboardReturn
-        && workspaceJump.activeWorkspaceTabs === 1
-        && workspaceJump.activeWorkspaceLabel === "ETF 部位配置"
-        && workspaceJump.bodyOverflow === 0
-        && headerNavigation.activeView === "dashboardView"
-        && !headerNavigation.solutionVisible
-        && headerNavigation.aboutConfigured
-        && headerNavigation.homeButtonCount >= 3
-        && upgradeNavigation.activeView === "upgradeView"
-        && upgradeNavigation.backButtonCount === 2
-        && JSON.stringify(upgradeNavigation.prices) === JSON.stringify(["NT$0", "NT$499", "NT$1,500"])
-        && !upgradeNavigation.hasFreeActionButton
-        && upgradeNavigation.freeStatus === "目前方案"
-        && upgradeNavigation.consultingPrice === "NT$1,500"
-        && upgradeNavigation.consultingAction === "聯絡管理員開通"
-        && upgradeNavigation.fullReportAction === "聯絡管理員開通"
-        && upgradeNavigation.disabledPaymentButtons === 1
-        && upgradeNavigation.hasLinePayPendingNotice
-        && upgradeNavigation.hasNoChargeNotice
-        && upgradeNavigation.hasDepositInclusion
-        && upgradeNavigation.hasBalance
-        && !upgradeNavigation.hasUnconfiguredLine
-        && upgradeNavigation.lineBookingCount === 0
-        && upgradeNavigation.igBookingCount === 1
-        && upgradeNavigation.bodyOverflow === 0
-        && upgradeReturn.activeView === "freeReportView"
-        && upgradeReturn.activeWorkspaceTabs === 1
-        && upgradeReturn.activeWorkspaceLabel === "健檢結果"
-        && f5Persistence.activeView === "freeReportView"
-        && Boolean(f5Persistence.reportId)
-        && f5Persistence.hasSessionAccess
-        && f5Persistence.income === 42000
-        && dashboardF5Persistence.activeView === "dashboardView"
-        && dashboardF5Persistence.activeBottomTabs === 1
-        && dashboardF5Persistence.activeBottomLabel === "總覽"
-        && dashboardF5Persistence.hasMetrics
-        && dashboardF5Persistence.bodyOverflow === 0
-        && database.activeView === "databaseView"
-        && database.etfRows > 0
-        && database.bodyOverflow === 0
+            && simpleHoldingEditor.identity.includes(simpleHoldingEditor.officialYieldStatus === "non_distributing" ? "官方確認不配息" : "近12個月配息殖利率")))] ,
+        ["simpleHoldingEditor.storedAmount === 10000", Boolean(simpleHoldingEditor.storedAmount === 10000)] ,
+        ["simpleHoldingEditor.lotAmount === 10000", Boolean(simpleHoldingEditor.lotAmount === 10000)] ,
+        ["simpleHoldingEditor.bodyOverflow === 0", Boolean(simpleHoldingEditor.bodyOverflow === 0)] ,
+        ["(!mobileViewport || notificationBehavior.headerText.includes(\"通知不遮擋內容\"))", Boolean((!mobileViewport || notificationBehavior.headerText.includes("通知不遮擋內容")))] ,
+        ["notificationBehavior.desktopToastCount === (mobileViewport ? 0 : 1)", Boolean(notificationBehavior.desktopToastCount === (mobileViewport ? 0 : 1))] ,
+        ["notificationBehavior.headerNotification === mobileViewport", Boolean(notificationBehavior.headerNotification === mobileViewport)] ,
+        ["notificationBehavior.bodyOverflow === 0", Boolean(notificationBehavior.bodyOverflow === 0)] ,
+        ["notificationRestored.desktopToastCount === 0", Boolean(notificationRestored.desktopToastCount === 0)] ,
+        ["!notificationRestored.headerNotification", Boolean(!notificationRestored.headerNotification)] ,
+        ["monthSwitching.annualRemoved && monthSwitching.monthEditorRemoved && monthSwitching.ledgerEntryAvailable && monthSwitching.bodyOverflow === 0", Boolean(monthSwitching.annualRemoved && monthSwitching.monthEditorRemoved && monthSwitching.ledgerEntryAvailable && monthSwitching.bodyOverflow === 0)] ,
+        ["annualBudgetSync.monthsUnchanged && annualBudgetSync.ledgerUnchanged", Boolean(annualBudgetSync.monthsUnchanged && annualBudgetSync.ledgerUnchanged)] ,
+        ["detailedValidationCleared", Boolean(detailedValidationCleared)] ,
+        ["consentStep.step === \"6\"", Boolean(consentStep.step === "6")] ,
+        ["consentStep.consentVisible", Boolean(consentStep.consentVisible)] ,
+        ["consentErrorLayout.visible", Boolean(consentErrorLayout.visible)] ,
+        ["consentErrorLayout.gap >= 20", Boolean(consentErrorLayout.gap >= 20)] ,
+        ["consentErrorLayout.bodyOverflow === 0", Boolean(consentErrorLayout.bodyOverflow === 0)] ,
+        ["consentErrorCleared", Boolean(consentErrorCleared)] ,
+        ["freeReport.activeView === \"freeReportView\"", Boolean(freeReport.activeView === "freeReportView")] ,
+        ["freeReport.hasWorkspaceNav", Boolean(freeReport.hasWorkspaceNav)] ,
+        ["(mobileViewport ? freeReport.workspaceNavDisplay === \"none\" : freeReport.workspaceNavDisplay !== \"none\")", Boolean((mobileViewport ? freeReport.workspaceNavDisplay === "none" : freeReport.workspaceNavDisplay !== "none"))] ,
+        ["!freeReport.hasMissingEtfPrompt", Boolean(!freeReport.hasMissingEtfPrompt)] ,
+        ["freeReport.hasPrescription", Boolean(freeReport.hasPrescription)] ,
+        ["freeReport.hasFirstAction", Boolean(freeReport.hasFirstAction)] ,
+        ["freeReport.hasAllocation", Boolean(freeReport.hasAllocation)] ,
+        ["freeReport.hasAvoid", Boolean(freeReport.hasAvoid)] ,
+        ["freeReport.hasNumbers", Boolean(freeReport.hasNumbers)] ,
+        ["freeReport.hasLineSyncPanel", Boolean(freeReport.hasLineSyncPanel)] ,
+        ["!freeReport.hasLineBindingAction", Boolean(!freeReport.hasLineBindingAction)] ,
+        ["!freeReport.hasHeaderSalesButton", Boolean(!freeReport.hasHeaderSalesButton)] ,
+        ["freeReport.cashflowMetricCount === 3", Boolean(freeReport.cashflowMetricCount === 3)] ,
+        ["freeReport.upgradeButtonCount === 1", Boolean(freeReport.upgradeButtonCount === 1)] ,
+        ["freeReport.scoreOrder >= 0", Boolean(freeReport.scoreOrder >= 0)] ,
+        ["freeReport.cashflowOrder > freeReport.scoreOrder", Boolean(freeReport.cashflowOrder > freeReport.scoreOrder)] ,
+        ["freeReport.actionsOrder > freeReport.cashflowOrder", Boolean(freeReport.actionsOrder > freeReport.cashflowOrder)] ,
+        ["freeReport.upgradeOrder > freeReport.actionsOrder", Boolean(freeReport.upgradeOrder > freeReport.actionsOrder)] ,
+        ["freeReport.detailPanelShadow === \"none\"", Boolean(freeReport.detailPanelShadow === "none")] ,
+        ["freeReport.bodyOverflow === 0", Boolean(freeReport.bodyOverflow === 0)] ,
+        ["lineApplied.income === 50000", Boolean(lineApplied.income === 50000)] ,
+        ["lineApplied.expense === 65", Boolean(lineApplied.expense === 65)] ,
+        ["lineApplied.investment === 10000", Boolean(lineApplied.investment === 10000)] ,
+        ["lineApplied.ticker === \"0056\"", Boolean(lineApplied.ticker === "0056")] ,
+        ["lineApplied.editable", Boolean(lineApplied.editable)] ,
+        ["lineApplied.lineLots === 1", Boolean(lineApplied.lineLots === 1)] ,
+        ["lineApplied.lineAmount === 10000", Boolean(lineApplied.lineAmount === 10000)] ,
+        ["lineApplied.recentEntries === 2", Boolean(lineApplied.recentEntries === 2)] ,
+        ["lineApplied.categoryBreakdowns === 2", Boolean(lineApplied.categoryBreakdowns === 2)] ,
+        ["lineApplied.privacyDelete", Boolean(lineApplied.privacyDelete)] ,
+        ["dashboard.activeView === \"dashboardView\"", Boolean(dashboard.activeView === "dashboardView")] ,
+        ["dashboard.period.includes(\"年\")", Boolean(dashboard.period.includes("年"))] ,
+        ["/50,000/.test(dashboard.income)", Boolean(/50,000/.test(dashboard.income))] ,
+        ["/800/.test(dashboard.investmentIncome)", Boolean(/800/.test(dashboard.investmentIncome))] ,
+        ["/65/.test(dashboard.expense)", Boolean(/65/.test(dashboard.expense))] ,
+        ["/10,000/.test(dashboard.investment)", Boolean(/10,000/.test(dashboard.investment))] ,
+        ["/40,735/.test(dashboard.remaining)", Boolean(/40,735/.test(dashboard.remaining))] ,
+        ["dashboard.recentEntries === 2", Boolean(dashboard.recentEntries === 2)] ,
+        ["dashboard.recentAmounts.some((value) => /\\+.*800/.test(value))", Boolean(dashboard.recentAmounts.some((value) => /\+.*800/.test(value)))] ,
+        ["dashboard.recentAmounts.some((value) => /−.*10,000/.test(value))", Boolean(dashboard.recentAmounts.some((value) => /−.*10,000/.test(value)))] ,
+        ["dashboard.reminderCount >= 1", Boolean(dashboard.reminderCount >= 1)] ,
+        ["dashboard.categoryBreakdowns === 2", Boolean(dashboard.categoryBreakdowns === 2)] ,
+        ["dashboard.expenseCategorySummaryRows === 1", Boolean(dashboard.expenseCategorySummaryRows === 1)] ,
+        ["dashboard.expenseCategorySummaryText.includes(\"伙食\")", Boolean(dashboard.expenseCategorySummaryText.includes("伙食"))] ,
+        ["dashboard.expenseCategorySummaryText.includes(\"100%\")", Boolean(dashboard.expenseCategorySummaryText.includes("100%"))] ,
+        ["dashboard.budgetComparison === 0", Boolean(dashboard.budgetComparison === 0)] ,
+        ["dashboard.bottomNavCount === 4", Boolean(dashboard.bottomNavCount === 4)] ,
+        ["dashboard.bottomNavDisplay === (mobileViewport ? \"grid\" : \"none\")", Boolean(dashboard.bottomNavDisplay === (mobileViewport ? "grid" : "none"))] ,
+        ["dashboard.activeBottomTabs === 1", Boolean(dashboard.activeBottomTabs === 1)] ,
+        ["dashboard.activeBottomLabel === \"本月總覽\"", Boolean(dashboard.activeBottomLabel === "本月總覽")] ,
+        ["dashboard.headerHeight <= 66", Boolean(dashboard.headerHeight <= 66)] ,
+        ["dashboard.bodyOverflow === 0", Boolean(dashboard.bodyOverflow === 0)] ,
+        ["emptyActualDashboard.status.includes('記下第一筆收支')", Boolean(emptyActualDashboard.status.includes('記下第一筆收支'))] ,
+        ["emptyActualDashboard.metrics.length === 3", Boolean(emptyActualDashboard.metrics.length === 3)] ,
+        ["emptyActualDashboard.metrics.every(value=>value==='—')", Boolean(emptyActualDashboard.metrics.every(value=>value==='—'))] ,
+        ["emptyActualDashboard.actualRemaining === '' && emptyActualDashboard.variance === ''", Boolean(emptyActualDashboard.actualRemaining === '' && emptyActualDashboard.variance === '')] ,
+        ["emptyActualDashboard.ledgerStatus.includes('還沒有記帳')", Boolean(emptyActualDashboard.ledgerStatus.includes('還沒有記帳'))] ,
+        ["/0/.test(expenseOnlyDashboard.income)", Boolean(/0/.test(expenseOnlyDashboard.income))] ,
+        ["expenseOnlyDashboard.incomeNote.includes('補上收入')", Boolean(expenseOnlyDashboard.incomeNote.includes('補上收入'))] ,
+        ["expenseOnlyDashboard.variance === '' && expenseOnlyDashboard.varianceNote === ''", Boolean(expenseOnlyDashboard.variance === '' && expenseOnlyDashboard.varianceNote === '')] ,
+        ["expenseOnlyDashboard.categoryRows === 2", Boolean(expenseOnlyDashboard.categoryRows === 2)] ,
+        ["ledgerNavigation.activeView === \"dashboardView\"", Boolean(ledgerNavigation.activeView === "dashboardView")] ,
+        ["ledgerNavigation.activeBottomTabs === 1", Boolean(ledgerNavigation.activeBottomTabs === 1)] ,
+        ["ledgerNavigation.activeBottomLabel === \"記收支\"", Boolean(ledgerNavigation.activeBottomLabel === "記收支")] ,
+        ["workspaceJump.activeView === \"inputView\"", Boolean(workspaceJump.activeView === "inputView")] ,
+        ["workspaceJump.hasEtfSection", Boolean(workspaceJump.hasEtfSection)] ,
+        ["workspaceJump.hasHoldingEditor", Boolean(workspaceJump.hasHoldingEditor)] ,
+        ["workspaceJump.hasBackHome", Boolean(workspaceJump.hasBackHome)] ,
+        ["workspaceJump.hasDashboardReturn", Boolean(workspaceJump.hasDashboardReturn)] ,
+        ["workspaceJump.activeWorkspaceTabs === 1", Boolean(workspaceJump.activeWorkspaceTabs === 1)] ,
+        ["workspaceJump.activeWorkspaceLabel === \"我的投資\"", Boolean(workspaceJump.activeWorkspaceLabel === "我的投資")] ,
+        ["workspaceJump.bodyOverflow === 0", Boolean(workspaceJump.bodyOverflow === 0)] ,
+        ["headerNavigation.activeView === \"dashboardView\"", Boolean(headerNavigation.activeView === "dashboardView")] ,
+        ["!headerNavigation.solutionVisible", Boolean(!headerNavigation.solutionVisible)] ,
+        ["headerNavigation.aboutConfigured", Boolean(headerNavigation.aboutConfigured)] ,
+        ["headerNavigation.homeButtonCount >= 3", Boolean(headerNavigation.homeButtonCount >= 3)] ,
+        ["upgradeNavigation.activeView === \"upgradeView\"", Boolean(upgradeNavigation.activeView === "upgradeView")] ,
+        ["upgradeNavigation.backButtonCount === 2", Boolean(upgradeNavigation.backButtonCount === 2)] ,
+        ["JSON.stringify(upgradeNavigation.prices) === JSON.stringify(['NT$0','NT$300'])", Boolean(JSON.stringify(upgradeNavigation.prices) === JSON.stringify(['NT$0','NT$300']))] ,
+        ["!upgradeNavigation.hasFreeActionButton", Boolean(!upgradeNavigation.hasFreeActionButton)] ,
+        ["upgradeNavigation.fullReportAction === '查看付款方式與核款進度'", Boolean(upgradeNavigation.fullReportAction === '查看付款方式與核款進度')] ,
+        ["upgradeNavigation.lifetimeCopy && upgradeNavigation.consultingPrice && upgradeNavigation.consultationSeparate", Boolean(upgradeNavigation.lifetimeCopy && upgradeNavigation.consultingPrice && upgradeNavigation.consultationSeparate)] ,
+        ["upgradeNavigation.igBookingCount === 1", Boolean(upgradeNavigation.igBookingCount === 1)] ,
+        ["upgradeNavigation.bodyOverflow === 0", Boolean(upgradeNavigation.bodyOverflow === 0)] ,
+        ["upgradeReturn.activeView === \"freeReportView\"", Boolean(upgradeReturn.activeView === "freeReportView")] ,
+        ["upgradeReturn.activeWorkspaceTabs === 1", Boolean(upgradeReturn.activeWorkspaceTabs === 1)] ,
+        ["upgradeReturn.activeWorkspaceLabel === \"健檢結果\"", Boolean(upgradeReturn.activeWorkspaceLabel === "健檢結果")] ,
+        ["f5Persistence.activeView === \"freeReportView\"", Boolean(f5Persistence.activeView === "freeReportView")] ,
+        ["Boolean(f5Persistence.reportId)", Boolean(Boolean(f5Persistence.reportId))] ,
+        ["f5Persistence.hasSessionAccess", Boolean(f5Persistence.hasSessionAccess)] ,
+        ["f5Persistence.income === 42000", Boolean(f5Persistence.income === 42000)] ,
+        ["dashboardF5Persistence.activeView === \"dashboardView\"", Boolean(dashboardF5Persistence.activeView === "dashboardView")] ,
+        ["dashboardF5Persistence.activeBottomTabs === 1", Boolean(dashboardF5Persistence.activeBottomTabs === 1)] ,
+        ["dashboardF5Persistence.activeBottomLabel === \"本月總覽\"", Boolean(dashboardF5Persistence.activeBottomLabel === "本月總覽")] ,
+        ["dashboardF5Persistence.hasMetrics", Boolean(dashboardF5Persistence.hasMetrics)] ,
+        ["dashboardF5Persistence.bodyOverflow === 0", Boolean(dashboardF5Persistence.bodyOverflow === 0)] ,
+        ["database.activeView === \"databaseView\"", Boolean(database.activeView === "databaseView")] ,
+        ["database.etfRows > 0", Boolean(database.etfRows > 0)] ,
+        ["database.bodyOverflow === 0", Boolean(database.bodyOverflow === 0)]
+      ])
     };
+    result.failedChecks = Object.entries(result.checks).filter(([,pass])=>!pass).map(([name])=>name);
+    result.passed = result.failedChecks.length === 0;
     console.log(JSON.stringify(result, null, 2));
     ws.close();
     process.exitCode = result.passed ? 0 : 1;

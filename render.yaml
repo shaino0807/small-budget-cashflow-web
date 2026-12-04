@@ -58,7 +58,7 @@ services:
       - key: ECPAY_LEGACY_CALLBACK_ENABLED
         value: "0"
       - key: FULL_REPORT_PRICE_TWD
-        value: "499"
+        value: "300"
       - key: CONSULTATION_DEPOSIT_TWD
         value: "200"
       - key: CONSULTATION_FEE_TWD

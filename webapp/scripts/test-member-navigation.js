@@ -26,7 +26,7 @@ function fixture(){
   };
   for(const method of ['pushState','replaceState'])context.history[method]=(_,__,url)=>{moves.push(method);context.location.href=String(url);};
   vm.createContext(context);
-  for(const name of ['clearPremium','refreshMemberAccess','schedulePremium','syncViewUrl','goTo','reportUpgradeCtaHtml','premiumPlaceholderHtml'])vm.runInContext(implementation(name),context);
+  for(const name of ['clearPremium','refreshMemberAccess','premiumInput','schedulePremium','syncViewUrl','goTo','reportUpgradeCtaHtml','premiumPlaceholderHtml'])vm.runInContext(implementation(name),context);
   return {c:context,nodes,moves,messages};
 }
 test('admin can go home then full report; URL follows the actual view',async()=>{
@@ -65,4 +65,15 @@ test('failed premium request does not revoke access or retry forever',async()=>{
   c.apiRequest=async()=>{calls++;throw Object.assign(Error('timeout'),{status:503});};
   c.schedulePremium();await callback();assert.equal(calls,1);assert.equal(c.memberAccess.fullReport,true);assert.match(c.premiumError,/重試/);
   callback=null;c.schedulePremium();assert.equal(callback,null,'wait for explicit retry for unchanged input');
+});
+test('initial report and payment deep links override a stale overview tab selection',async()=>{
+  for(const view of ['paidReportView','upgradeView','calendarView']){
+    const {c}=fixture();c.activeView=view;c.activeMemberNav='overview';c.memberNavItems=['overview','ledger','invest','report'];
+    c.location.search='?view='+view;c.location.href='https://example.test/'+c.location.search;
+    vm.runInContext(implementation('memberNavForLocation'),c);
+    const start=source.indexOf('  const initialSection='),end=source.indexOf('  document.body.dataset.appReady',start);
+    assert.ok(start>=0&&end>start);
+    await vm.runInContext('(async()=>{'+source.slice(start,end)+'})()',c);
+    assert.equal(c.activeMemberNav,'report',view+' must highlight 我的報告');
+  }
 });

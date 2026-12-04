@@ -13,6 +13,15 @@ function calculate(input, database) {
     for(const lot of lots)if(!Number.isFinite(Number(lot.amount))||Number(lot.amount)<0||Number(lot.amount)>1e12||!Number.isFinite(Number(lot.price))||Number(lot.price)<0||Number(lot.price)>1e9)throw Error('買入批次不正確');
     return {ticker:String(h.ticker),type:String(h.type||''),amount,dividendYield,lots};
   });
+  const cashflowPeriod = input.cashflowMonth || new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date());
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(cashflowPeriod)) throw Error('月份格式不正確');
+  const monthlySummaries = input.monthlySummaries || {};
+  const cashflow = monthlySummaries[cashflowPeriod] || {month:cashflowPeriod,hasData:false,remaining:null};
+  profile.monthlyIncome = Number(cashflow.income || 0) + Number(cashflow.investmentIncome || 0);
+  profile.fixedExpense = Number(cashflow.expense || 0);
+  profile.insuranceExpense = 0;
+  profile.loanExpense = 0;
+  profile.monthlyInvestment = Number(cashflow.investment || 0);
   const months=input.monthlyCashflows||{};
   for(const row of Object.values(months)) {if(!row||typeof row!=='object')throw Error('月份資料不正確');for(const key of ['monthlyIncome','fixedExpense','insuranceExpense','loanExpense','monthlyInvestment'])if(row[key]!=null&&row[key]!==''&&(!Number.isFinite(Number(row[key]))||Number(row[key])<0||Number(row[key])>1e12))throw Error('月份數值不正確');}
   const state={profile,holdings,monthlyCashflows:months,simulationYears:[10,15,20,25,30].includes(Number(input.simulationYears))?Number(input.simulationYears):20};
@@ -85,7 +94,7 @@ function scoreFromBreakdown(breakdown) {
 function dividendStress(profile, holdings) {
   const annual = annualDividend(holdings);
   const monthlyDividend = annual / 12;
-  const baseSurplus = investableCashflow(profile) + monthlyDividend;
+  const baseSurplus = investableCashflow(profile);
   const cut30 = baseSurplus - monthlyDividend * 0.3;
   const cut50 = baseSurplus - monthlyDividend * 0.5;
   return {
@@ -130,29 +139,6 @@ function buildSimulation(profile, holdings) {
   });
 }
 
-function hasMonthlyInput(row) {
-  return monthFields.some((field) => row?.[field] !== "" && row?.[field] !== undefined && row?.[field] !== null);
-}
-
-function monthlyFieldValue(row, field) {
-  const value = row?.[field];
-  return value === "" || value === undefined || value === null
-    ? Number(state.profile[field] || 0)
-    : Number(value || 0);
-}
-
-function monthlyProfile(monthNumber) {
-  const row = state.monthlyCashflows?.[monthNumber] || {};
-  return {
-    ...state.profile,
-    monthlyIncome: monthlyFieldValue(row, "monthlyIncome"),
-    fixedExpense: monthlyFieldValue(row, "fixedExpense"),
-    insuranceExpense: monthlyFieldValue(row, "insuranceExpense"),
-    loanExpense: monthlyFieldValue(row, "loanExpense"),
-    monthlyInvestment: monthlyFieldValue(row, "monthlyInvestment")
-  };
-}
-
 function dividendEventsForMonth(holdings, year, monthNumber) {
   return (etfDatabase?.distributions || [])
     .filter((row) => {
@@ -175,38 +161,21 @@ function dividendEventsForMonth(holdings, year, monthNumber) {
 }
 
 function buildCalendar(profile, holdings) {
-  const year = new Date().getFullYear();
-  return monthLabels.map((month, index) => {
-    const monthNumber = index + 1;
-    const hasInput = hasMonthlyInput(state.monthlyCashflows?.[monthNumber]);
-    const monthly = monthlyProfile(monthNumber);
-    const dividendEvents = dividendEventsForMonth(holdings, year, monthNumber);
-    const dividend = dividendEvents.reduce((sum, row) => sum + row.amount, 0);
-    if (!hasInput) {
-      return {
-        month,
-        income: null,
-        expenses: null,
-        dividend,
-        investable: null,
-        status: "pending",
-        dividendEvents,
-        reminder: dividendEvents.length ? "本月有官方配息紀錄；收入支出尚未輸入。" : "本月尚未輸入現金流。"
-      };
-    }
-    const expenses = monthlyTotalExpense(monthly);
-    const investable = Number(monthly.monthlyIncome) - expenses - Number(monthly.monthlyInvestment) + dividend;
-    const status = investable < 0 ? "stress" : investable < Number(monthly.monthlyIncome) * 0.08 ? "watch" : "safe";
-    return {
-      month,
-      income: Number(monthly.monthlyIncome),
-      expenses,
-      dividend,
-      investable,
-      status,
-      dividendEvents,
-      reminder: status === "stress" ? "先補現金流缺口，再談加碼。" : status === "watch" ? "支出接近警戒線，保留現金。" : "現金流穩定，可檢查配置。"
-    };
+  const year = Number(cashflowPeriod.slice(0,4));
+  return monthLabels.map((month,index) => {
+    const monthKey = `${year}-${String(index + 1).padStart(2,'0')}`;
+    const summary = monthlySummaries[monthKey];
+    const hasData = Boolean(summary?.hasData);
+    const dividendEvents = dividendEventsForMonth(holdings,year,index+1);
+    const hasInflow = Number(summary?.counts?.income || 0) + Number(summary?.counts?.investment_income || 0) > 0;
+    return {month,monthKey,source:'ledger',hasData,
+      income:hasData ? summary.income + summary.investmentIncome : null,
+      expenses:hasData ? summary.expense : null,
+      investment:hasData ? summary.investment : null,
+      investable:hasData ? summary.remaining : null,
+      dividend:dividendEvents.reduce((sum,event)=>sum+event.amount,0),dividendEvents,
+      status:!hasData ? 'pending' : summary.remaining < 0 ? 'stress' : 'safe',
+      reminder:!hasData ? '—' : !hasInflow ? '補上收入，查看月結。' : '依目前記錄，補帳後更新。'};
   });
 }
 
@@ -250,10 +219,14 @@ function personalizedActions(report) {
 }
 
   const simulation=buildSimulation(profile,holdings),breakdown=calculateBreakdown(profile,holdings);
-  const report={profile,holdings,breakdown,simulation,gap:retirementGap(profile,simulation),stress:dividendStress(profile,holdings),highDividendRatio:highDividendDependency(holdings),overlap:{score:null}};
+  const report={cashflowPeriod,cashflow,profile,holdings,breakdown,simulation,gap:retirementGap(profile,simulation),stress:dividendStress(profile,holdings),highDividendRatio:highDividendDependency(holdings),overlap:{score:null}};
   report.allocations=allocationRecommendations(report);report.actions=personalizedActions(report);report.calendar=buildCalendar(profile,holdings);
-  report.assumptions=['沿用既有規則式試算；不代表保證報酬。','配息依輸入殖利率估算，缺資料不代表零配息。','月曆採已有官方配息紀錄及買入批次推算單位，並非未來公告。'];
+  report.assumptions=[`收支期間 ${cashflowPeriod}，依實際記帳；月曆配息事件未加回結餘。`,'壓力試算以已記錄結餘扣除估算配息的減少額。','沿用既有規則式試算；不代表保證報酬。','配息依輸入殖利率估算，缺資料不代表零配息。','月曆採已有官方配息紀錄及買入批次推算單位，並非未來公告。'];
   report.yieldCoverage={known:holdings.filter(h=>h.dividendYield!==null).length,total:holdings.length};
+  if (!cashflow.hasData) {
+    report.stress = {monthlyDividend:report.stress.monthlyDividend,baseSurplus:null,cut30:null,cut50:null,status:'—'};
+    report.actions = ['記錄收入與支出後查看月結。'];
+  }
   return report;
 }
 module.exports={calculate};

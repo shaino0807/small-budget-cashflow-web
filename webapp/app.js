@@ -9,7 +9,7 @@ const reportVersion = "cashflow-report-v2";
 const apiBase = String(window.CASHFLOW_API_BASE || "").replace(/\/$/, "");
 const consultationIgUrl = String(window.CONSULTATION_IG_URL || "https://www.instagram.com/chendino080077/");
 const consultationLineUrl = String(window.CONSULTATION_LINE_URL || "");
-const fullReportPriceTwd = Math.max(1, Math.round(Number(window.FULL_REPORT_PRICE_TWD || 499)));
+const fullReportPriceTwd = 300;
 const consultationDepositTwd = Math.max(1, Math.round(Number(window.CONSULTATION_DEPOSIT_TWD || 200)));
 const consultationFeeTwd = Math.max(1, Math.round(Number(window.CONSULTATION_FEE_TWD || 1500)));
 const disclaimer = "本 App 僅供教育與財務規劃參考，不構成任何投資建議、買賣建議或保證報酬。所有投資皆有風險，使用者應自行判斷並承擔投資結果。";
@@ -163,7 +163,6 @@ let state = loadState();
 let activeView = availableViews.includes(sessionStorage.getItem(viewSessionKey)) ? sessionStorage.getItem(viewSessionKey) : "landingView";
 let activeWorkspaceSection = sessionStorage.getItem(workspaceSectionSessionKey) || "householdCashflowSection";
 let activeMemberNav = memberNavItems.includes(sessionStorage.getItem(memberNavSessionKey)) ? sessionStorage.getItem(memberNavSessionKey) : "overview";
-let selectedCashflowMonth = clamp(Number(sessionStorage.getItem(monthEditorSessionKey)) || new Date().getMonth() + 1, 1, 12);
 let upgradeReturnLocation = { view: "freeReportView", section: activeWorkspaceSection };
 let premiumData=null, premiumSignature='', premiumTimer=null, premiumEpoch=0, premiumBusy=false;
 let memberAccess={role:'member',fullReport:false,status:'free'};
@@ -205,15 +204,20 @@ async function refreshMemberAccess() {
   })();
   return accessRequest;
 }
+function premiumInput() {
+  const summary = state.reportMeta?.lineSummary;
+  return {profile:state.profile, holdings:state.holdings.filter(h=>h.ticker), simulationYears:state.simulationYears,
+    cashflowMonth:summary?.month, monthlySummaries:summary?.monthlySummaries};
+}
 function schedulePremium() {
   clearTimeout(premiumTimer);
   if(!authState.authenticated||!memberAccess.fullReport||accessUnavailable)return;
-  const input={profile:state.profile,holdings:state.holdings.filter(h=>h.ticker),monthlyCashflows:state.monthlyCashflows,simulationYears:state.simulationYears};
+  const input=premiumInput();
   const signature=JSON.stringify(input);if(premiumSignature===signature||premiumFailedSignature===signature||premiumBusy)return;
   premiumData=null;premiumError='';
   premiumTimer=setTimeout(async()=>{const epoch=premiumEpoch;premiumBusy=true;
     try{const result=await apiRequest('/api/reports/full',{method:'POST',body:signature});
-      if(epoch===premiumEpoch&&memberAccess.fullReport&&signature===JSON.stringify({profile:state.profile,holdings:state.holdings.filter(h=>h.ticker),monthlyCashflows:state.monthlyCashflows,simulationYears:state.simulationYears})){premiumData=result.report;premiumSignature=signature;refreshReports();}
+      if(epoch===premiumEpoch&&memberAccess.fullReport&&signature===JSON.stringify(premiumInput())){premiumData=result.report;premiumSignature=signature;refreshReports();}
     }catch(error){if(epoch===premiumEpoch){
       clearPremium();premiumFailedSignature=signature;
       if(error.status===401||error.status===403){
@@ -298,7 +302,7 @@ function yieldText(holding) {
   if (holding.yieldSource !== "official_ttm") return findEtf(holding.ticker) ? "配息資料待補" : "殖利率待確認";
   const savedDate = `保存資料截至 ${holding.yieldAsOf || "日期待確認"}`;
   if (holding.yieldStatus === "non_distributing") return `${savedDate} · 官方確認不配息 · 0%`;
-  return `${savedDate} · 近12個月配息殖利率 ${pct(holding.dividendYield, 2)}${holding.yieldStatus === "short_history" ? "（上市未滿一年）" : ""} · 收盤日 ${holding.yieldPriceDate || "待確認"}`;
+  return `${savedDate} · 近12個月配息殖利率 ${pct(holding.dividendYield, 2)}${holding.yieldStatus === "short_history" ? "（上市未滿一年）" : ""} · 收盤日 ${holding.yieldPriceDate || "—"}`;
 }
 
 function yieldCoverageNote(holdings = state.holdings) {
@@ -400,12 +404,6 @@ function normalizeMonthlyCashflows(saved, profile) {
       rows[month][field] = source[field] === "" || source[field] === undefined || source[field] === null
         ? ""
         : Number(source[field]);
-    });
-  }
-  const currentMonth = new Date().getMonth() + 1;
-  if (!hasMonthlyInput(rows[currentMonth])) {
-    monthFields.forEach((field) => {
-      rows[currentMonth][field] = Number(profile[field] || 0);
     });
   }
   return rows;
@@ -522,7 +520,7 @@ function applyMemberBootstrap(bootstrap) {
   }
   updateProfileInputs();
   syncQuizInputs();
-  renderMonthlyCashflows();
+
   enrichHoldingsFromDatabase();
   renderHoldings();
   persist();
@@ -1260,36 +1258,6 @@ function retirementGap(profile, simulation) {
 
 function buildSimulation() { return premiumData?.simulation || [{year:1,asset:0,contributed:0,yearlyDividend:0,gapDirection:"待計算"}]; }
 
-function hasMonthlyInput(row) {
-  return monthFields.some((field) => row?.[field] !== "" && row?.[field] !== undefined && row?.[field] !== null);
-}
-
-function monthlyFieldValue(row, field) {
-  const value = row?.[field];
-  return value === "" || value === undefined || value === null
-    ? Number(state.profile[field] || 0)
-    : Number(value || 0);
-}
-
-function hasMonthlyOverride(row) {
-  return monthFields.some((field) => {
-    const value = row?.[field];
-    return value !== "" && value !== undefined && value !== null && Number(value) !== Number(state.profile[field] || 0);
-  });
-}
-
-function monthlyProfile(monthNumber) {
-  const row = state.monthlyCashflows?.[monthNumber] || {};
-  return {
-    ...state.profile,
-    monthlyIncome: monthlyFieldValue(row, "monthlyIncome"),
-    fixedExpense: monthlyFieldValue(row, "fixedExpense"),
-    insuranceExpense: monthlyFieldValue(row, "insuranceExpense"),
-    loanExpense: monthlyFieldValue(row, "loanExpense"),
-    monthlyInvestment: monthlyFieldValue(row, "monthlyInvestment")
-  };
-}
-
 function dividendEventsForMonth(holdings, year, monthNumber) {
   return (etfDatabase?.distributions || [])
     .filter((row) => {
@@ -1334,7 +1302,7 @@ function buildRisks(profile, holdings, breakdown) {
     risks.push({ level: "high", title: "每月現金流為負", body: "收入扣除固定支出、貸款、保險與投資後已低於 0。" });
   }
   if (expenseRatio > 70) {
-    risks.push({ level: expenseRatio > 85 ? "high" : "medium", title: "固定支出壓力偏高", body: `固定支出、保險與貸款合計約占收入 ${pct(expenseRatio)}，可調整空間偏小。` });
+    risks.push({ level: expenseRatio > 85 ? "high" : "medium", title: "生活支出占比偏高", body: `目前記錄的生活支出約占收入 ${pct(expenseRatio)}，可先查看支出明細。` });
   }
   if (emergencyMonths < 6) {
     risks.push({ level: emergencyMonths < 3 ? "high" : "medium", title: "緊急預備金不足", body: `目前約 ${emergencyMonths.toFixed(1)} 個月，低於 6 個月安全線。` });
@@ -1532,7 +1500,11 @@ function stockSafetyReport(report) {
 }
 
 function buildReport() {
-  const profile = state.profile;
+  const snapshot = dashboardSnapshot();
+  const profile = authState.authenticated && authState.user?.onboardingCompleted
+    ? {...state.profile, monthlyIncome:snapshot.actual.income + snapshot.actual.investmentIncome,
+      fixedExpense:snapshot.actual.expense, insuranceExpense:0,loanExpense:0, monthlyInvestment:snapshot.actual.investment}
+    : state.profile;
   const holdings = state.holdings;
   const breakdown = calculateBreakdown(profile, holdings);
   const score = scoreFromBreakdown(breakdown);
@@ -1566,154 +1538,21 @@ function buildReport() {
 
 function syncInputs() {
   profileFields.forEach((field) => {
+    if (!q(`#${field}`)) return;
     q(`#${field}`).value = state.profile[field];
     q(`#${field}`).addEventListener("input", (event) => {
-      const previousValue = Number(state.profile[field] || 0);
       const nextValue = Number(event.target.value || 0);
       state.profile[field] = nextValue;
       state.inputCompletion.profile[field] = true;
-      if (monthFields.includes(field)) syncAnnualDefaultToMonths(field, previousValue, nextValue);
-      renderMonthlyCashflows();
+
       refreshReports();
       refreshVisibleDetailedValidation();
     });
   });
   q("#simulationYears").value = state.simulationYears;
   syncQuizInputs();
-  renderMonthlyCashflows();
+
   renderHoldings();
-}
-
-function syncAnnualDefaultToMonths(field, previousValue, nextValue) {
-  for (let month = 1; month <= 12; month++) {
-    const row = state.monthlyCashflows[month] || (state.monthlyCashflows[month] = {});
-    const currentValue = row[field];
-    if (currentValue === "" || currentValue === undefined || currentValue === null || Number(currentValue) === previousValue) {
-      row[field] = nextValue;
-    }
-  }
-}
-
-function renderMonthlyCashflows() {
-  const root = q("#monthlyCashflowEditor");
-  if (!root) return;
-  const row = state.monthlyCashflows?.[selectedCashflowMonth] || {};
-  const effectiveRow = monthlyProfile(selectedCashflowMonth);
-  const fieldLabels = {
-    monthlyIncome: "月收入",
-    fixedExpense: "固定支出",
-    insuranceExpense: "保險",
-    loanExpense: "貸款",
-    monthlyInvestment: "投資"
-  };
-  const fieldSteps = { monthlyIncome: 1000, fixedExpense: 1000, insuranceExpense: 500, loanExpense: 1000, monthlyInvestment: 1000 };
-  root.innerHTML = `
-    <div class="month-switcher">
-      <button class="month-step-button" data-month-step="-1" type="button" title="上一個月" aria-label="上一個月">‹</button>
-      <div class="month-tabs" role="tablist" aria-label="選擇月份">
-        ${monthLabels.map((label, index) => {
-          const month = index + 1;
-          const hasData = hasMonthlyOverride(state.monthlyCashflows?.[month]);
-          const isActive = month === selectedCashflowMonth;
-          return `
-            <button class="month-tab ${hasData ? "has-data" : ""} ${isActive ? "is-active" : ""}" data-select-month="${month}" type="button" role="tab" aria-selected="${isActive}" aria-controls="monthlyCashflowFields">
-              <span>${label}</span><i aria-hidden="true"></i>
-            </button>
-          `;
-        }).join("")}
-      </div>
-      <button class="month-step-button" data-month-step="1" type="button" title="下一個月" aria-label="下一個月">›</button>
-    </div>
-    <div class="month-editor-head">
-      <div>
-        <strong>${monthLabels[selectedCashflowMonth - 1]}現金流</strong>
-        <span id="selectedMonthStatus">${hasMonthlyOverride(row) ? "本月已調整" : "沿用年度預設"}</span>
-      </div>
-      <button class="text-link-button" id="clearSelectedMonthBtn" type="button">恢復年度預設</button>
-    </div>
-    <div class="month-row" id="monthlyCashflowFields" data-month="${selectedCashflowMonth}" role="tabpanel">
-      ${monthFields.map((field) => `
-        <label>${fieldLabels[field]}
-          <input data-month-field="${field}" type="number" min="0" step="${fieldSteps[field]}" inputmode="numeric" value="${escapeHtml(effectiveRow[field])}" />
-        </label>
-      `).join("")}
-    </div>
-  `;
-
-  requestAnimationFrame(() => centerActiveMonthTab("auto"));
-
-  root.querySelectorAll("[data-select-month]").forEach((button) => {
-    button.addEventListener("click", () => selectCashflowMonth(Number(button.dataset.selectMonth)));
-  });
-  root.querySelectorAll("[data-month-step]").forEach((button) => {
-    button.addEventListener("click", () => selectCashflowMonth(selectedCashflowMonth + Number(button.dataset.monthStep)));
-  });
-
-  root.querySelectorAll("[data-month-field]").forEach((input) => {
-    input.addEventListener("input", (event) => {
-      const month = Number(event.target.closest(".month-row").dataset.month);
-      const field = event.target.dataset.monthField;
-      state.monthlyCashflows[month][field] = event.target.value === "" ? "" : Number(event.target.value || 0);
-      syncMonthEditorIndicators(month);
-      refreshReports();
-    });
-  });
-  q("#clearSelectedMonthBtn")?.addEventListener("click", clearSelectedMonth);
-}
-
-function selectCashflowMonth(month) {
-  selectedCashflowMonth = month < 1 ? 12 : month > 12 ? 1 : month;
-  sessionStorage.setItem(monthEditorSessionKey, selectedCashflowMonth);
-  renderMonthlyCashflows();
-}
-
-function centerActiveMonthTab(behavior = "smooth") {
-  const tabs = q("#monthlyCashflowEditor .month-tabs");
-  const active = tabs?.querySelector(".month-tab.is-active");
-  if (!tabs || !active) return;
-  const left = active.offsetLeft - (tabs.clientWidth - active.offsetWidth) / 2;
-  tabs.scrollTo({ left: Math.max(0, left), behavior });
-}
-
-function syncMonthEditorIndicators(month) {
-  const hasData = hasMonthlyOverride(state.monthlyCashflows?.[month]);
-  q(`[data-select-month="${month}"]`)?.classList.toggle("has-data", hasData);
-  const status = q("#selectedMonthStatus");
-  if (status && month === selectedCashflowMonth) status.textContent = hasData ? "本月已調整" : "沿用年度預設";
-}
-
-function clearSelectedMonth() {
-  state.monthlyCashflows[selectedCashflowMonth] = Object.fromEntries(monthFields.map((field) => [field, Number(state.profile[field] || 0)]));
-  renderMonthlyCashflows();
-  refreshReports();
-  persist();
-  showToast(`${monthLabels[selectedCashflowMonth - 1]}已恢復年度預設`);
-}
-
-function applyProfileToMonths() {
-  for (let month = 1; month <= 12; month++) {
-    state.monthlyCashflows[month] = {};
-    monthFields.forEach((field) => {
-      state.monthlyCashflows[month][field] = Number(state.profile[field] || 0);
-    });
-  }
-  renderMonthlyCashflows();
-  refreshReports();
-  persist();
-  showToast("已套用年度預設值到 12 個月");
-}
-
-function clearMonthlyCashflows() {
-  for (let month = 1; month <= 12; month++) {
-    state.monthlyCashflows[month] = {};
-    monthFields.forEach((field) => {
-      state.monthlyCashflows[month][field] = Number(state.profile[field] || 0);
-    });
-  }
-  renderMonthlyCashflows();
-  refreshReports();
-  persist();
-  showToast("12 個月已全部恢復年度預設");
 }
 
 function renderHoldings() {
@@ -1961,66 +1800,25 @@ function setManualHoldingAmount(holding, nextAmount) {
 }
 
 function dashboardSnapshot() {
-  const now = new Date();
-  const monthNumber = now.getMonth() + 1;
-  const currentMonthKey = `${now.getFullYear()}-${String(monthNumber).padStart(2, "0")}`;
   const summary = state.reportMeta?.lineSummary;
-  const usesLineSummary = Boolean(summary?.linked && summary.month === currentMonthKey);
-  const row = state.monthlyCashflows?.[monthNumber] || {};
-  const profile = monthlyProfile(monthNumber);
-  const budget = {
-    income: Number(profile.monthlyIncome || 0),
-    investmentIncome: 0,
-    expense: Number(profile.fixedExpense || 0) + Number(profile.insuranceExpense || 0) + Number(profile.loanExpense || 0),
-    investment: Number(profile.monthlyInvestment || 0)
-  };
-  budget.remaining = budget.income - budget.expense - budget.investment;
-  const actual = {
-    income: usesLineSummary ? Number(summary.income || 0) : 0,
-    investmentIncome: usesLineSummary ? Number(summary.investmentIncome || 0) : 0,
-    expense: usesLineSummary ? Number(summary.expense || 0) : 0,
-    investment: usesLineSummary ? Number(summary.investment || 0) : 0,
-    incomeCategories: usesLineSummary ? summary.incomeCategories || [] : [],
-    expenseCategories: usesLineSummary ? summary.expenseCategories || [] : [],
-    entries: usesLineSummary ? summary.entries || summary.recentEntries || [] : [],
-    counts: usesLineSummary ? summary.counts || {} : {}
-  };
+  const monthKey = summary?.month || new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei', year:'numeric', month:'2-digit'}).format(new Date());
+  const actual = {...summary, income:Number(summary?.income || 0), expense:Number(summary?.expense || 0),
+    investment:Number(summary?.investment || 0), investmentIncome:Number(summary?.investmentIncome || 0),
+    entries:summary?.entries || summary?.recentEntries || [], counts:summary?.counts || {}};
   actual.remaining = actual.income + actual.investmentIncome - actual.expense - actual.investment;
-  const countedActualEntries = Object.values(actual.counts).reduce((total, count) => total + Number(count || 0), 0);
-  const actualEntryCount = countedActualEntries || actual.entries.length;
-  const countedIncomeEntries = Number(actual.counts.income || 0);
-  const countedInflowEntries = countedIncomeEntries + Number(actual.counts.investment_income || 0);
-  const actualIncomeEntryCount = countedIncomeEntries || actual.entries.filter((entry) => entry.type === "income").length;
-  const actualInflowEntryCount = countedInflowEntries || actual.entries.filter((entry) => ["income", "investment_income"].includes(entry.type)).length;
-  const hasMonthData = monthFields.some((field) => Number(row[field] ?? state.profile[field] ?? 0) > 0);
-  const hasActualEntries = actualEntryCount > 0;
-  const hasActualIncome = actualIncomeEntryCount > 0;
-  const hasActualInflow = actualInflowEntryCount > 0;
-  return {
-    monthLabel: `${now.getFullYear()} 年 ${monthNumber} 月`,
-    recentEntries: actual.entries,
-    hasMonthData,
-    usesLineSummary,
-    hasActualEntries,
-    hasActualIncome,
-    hasActualInflow,
-    actualEntryCount,
-    budget,
-    actual,
-    variance: hasActualEntries && hasActualInflow ? actual.remaining - budget.remaining : null
-  };
+  const count = Object.values(actual.counts).reduce((sum, n) => sum + Number(n || 0), 0);
+  return {monthKey, monthLabel:monthKey.replace('-', ' 年 ') + ' 月', actual,
+    usesLineSummary:Boolean(summary?.linked), hasActualEntries:count > 0, actualEntryCount:count,
+    hasActualIncome:Number(actual.counts.income || 0) > 0,
+    hasActualInflow:Number(actual.counts.income || 0) + Number(actual.counts.investment_income || 0) > 0,
+    recentEntries:actual.entries};
 }
 
 function dashboardReminders(snapshot) {
-  const reminders = [];
-  if (snapshot.hasActualEntries && snapshot.actual.remaining < 0) reminders.push({ level: "urgent", text: `本月已記帳支出與投資超過收入 ${formatMoney(Math.abs(snapshot.actual.remaining))}，先確認非必要支出。` });
-  if (snapshot.hasActualEntries && !snapshot.hasActualInflow) reminders.push({ level: "normal", text: "本月已有實際支出，但尚未記錄實際收入；預算差額會在有收入或投資流入後才顯示。" });
-  if (snapshot.hasMonthData && snapshot.budget.remaining < 0) reminders.push({ level: "urgent", text: `本月預算的支出與投資超過收入 ${formatMoney(Math.abs(snapshot.budget.remaining))}，請先調整預算配置。`, view: "inputView", section: "monthlyCashflowSection", label: "調整本月預算", nav: "budget" });
-  if (!snapshot.hasMonthData) reminders.push({ level: "normal", text: "本月預算尚未確認，先填收入與固定支出。", view: "inputView", section: "monthlyCashflowSection", label: "填本月預算", nav: "budget" });
-  if (!hasEnteredHoldings(state.holdings)) reminders.push({ level: "normal", text: "ETF 部位尚未填寫，報告中的配息與集中度會不完整。", view: "inputView", section: "etfAllocationSection", label: "新增 ETF 部位", nav: "invest" });
-  if (!snapshot.usesLineSummary) reminders.push({ level: "normal", text: "尚無本月 LINE 記帳摘要；在官方 LINE 輸入一筆收支後即可同步。" });
-  if (!reminders.length) reminders.push({ level: "done", text: "本月資料已同步，目前沒有待處理提醒。" });
-  return reminders;
+  if (!snapshot.hasActualEntries) return [{level:'normal', text:'記下第一筆收支，開始累積本月摘要。'}];
+  if (!snapshot.hasActualInflow) return [{level:'normal', text:'補上收入，查看本月結餘。'}];
+  if (snapshot.actual.remaining < 0) return [{level:'urgent', text:`依目前記錄，流出超過流入 ${formatMoney(Math.abs(snapshot.actual.remaining))}。可先查看支出明細。`}];
+  return [{level:'done', text:`依目前記錄，本月留下 ${formatMoney(snapshot.actual.remaining)}。`}];
 }
 
 function cashflowCompositionHtml(values, label = "本月現金流分配") {
@@ -2040,103 +1838,124 @@ function cashflowCompositionHtml(values, label = "本月現金流分配") {
 }
 
 function renderDashboard() {
-  const root = q("#dashboardContent");
+  const root = q('#dashboardContent');
   if (!root) return;
   const snapshot = dashboardSnapshot();
-  const reminders = dashboardReminders(snapshot);
-  const actualMetric = (value) => snapshot.hasActualEntries ? formatMoney(value) : "—";
-  const actualIncomeMetric = snapshot.hasActualEntries && !snapshot.hasActualIncome ? "尚未記錄" : actualMetric(snapshot.actual.income);
-  const varianceText = snapshot.variance === null
-    ? snapshot.hasActualEntries
-      ? "等待實際收入後比較"
-      : "開始記帳後顯示"
-    : `${snapshot.variance > 0 ? "+" : ""}${formatMoney(snapshot.variance)}`;
-  const varianceNote = snapshot.variance === null
-    ? snapshot.hasActualEntries
-      ? `預算月收入 ${formatMoney(snapshot.budget.income)} 不會自動帶入實際帳。請先記錄一筆實際收入。`
-      : "開始有實際記帳後，系統才會比較本月預算與實際結果。"
-    : "計算：目前實際剩餘 − 本月預算剩餘。負值表示目前記錄的剩餘較少，不等於超支金額。";
-  q("#dashboardPeriod").textContent = snapshot.monthLabel;
+  const oldForm = q('#quickLedgerForm');
+  const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei'}).format(new Date());
+  const defaultEntryDate = today.startsWith(snapshot.monthKey) ? today : snapshot.monthKey + '-01';
+  const sameMonth = root.dataset.renderedMonth === snapshot.monthKey;
+  const draft = oldForm && sameMonth ? Object.fromEntries(new FormData(oldForm)) : null;
+  const requestId = oldForm?.dataset.requestId;
+  const editingId = oldForm?.dataset.entryId;
+  const focusedName = oldForm?.contains(document.activeElement) ? document.activeElement.name : null;
+  root.dataset.renderedMonth = snapshot.monthKey;
+  q('#dashboardPeriod').textContent = snapshot.monthLabel;
   root.innerHTML = `
-    <div class="dashboard-mode-note">
-      <div><strong>實際帳</strong><span>LINE 與手動記帳的本月累計，不會覆蓋預算。</span></div>
-      <span class="dashboard-status">${snapshot.hasActualEntries ? `已同步 ${snapshot.actualEntryCount} 筆` : snapshot.usesLineSummary ? "本月尚無實際帳" : "尚未連結 LINE 記帳"}</span>
-    </div>
-    <div class="dashboard-metrics" aria-label="本月實際現金流摘要">
-      <article class="dashboard-metric income" data-dashboard-metric="income"><span>實際總收入</span><strong>${actualIncomeMetric}</strong>${snapshot.hasActualEntries && !snapshot.hasActualIncome ? `<small>預算 ${formatMoney(snapshot.budget.income)} 未自動帶入</small>` : ""}</article>
-      <article class="dashboard-metric investment-income" data-dashboard-metric="investment-income"><span>實際投資流入</span><strong>${actualMetric(snapshot.actual.investmentIncome)}</strong></article>
-      <article class="dashboard-metric expense" data-dashboard-metric="expense"><span>實際總支出</span><strong>${actualMetric(snapshot.actual.expense)}</strong></article>
-      <article class="dashboard-metric investment" data-dashboard-metric="investment"><span>實際投資買入</span><strong>${actualMetric(snapshot.actual.investment)}</strong></article>
-      <article class="dashboard-metric remaining ${snapshot.hasActualEntries && snapshot.actual.remaining < 0 ? "is-negative" : ""}" data-dashboard-metric="remaining"><span>實際剩餘現金流</span><strong>${actualMetric(snapshot.actual.remaining)}</strong></article>
-    </div>
-    ${snapshot.hasActualEntries ? cashflowCompositionHtml(snapshot.actual, "本月實際現金流") : '<p class="panel-note">開始記錄本月實際收支後，這裡會顯示分配長條；預算不會代替實際帳。</p>'}
-    <section class="dashboard-budget-comparison" aria-label="預算與實際比較">
-      <div><span>本月預算剩餘</span><strong>${formatMoney(snapshot.budget.remaining)}</strong></div>
-      <div><span>目前實際剩餘</span><strong>${snapshot.hasActualEntries ? formatMoney(snapshot.actual.remaining) : "尚無實際帳"}</strong></div>
-      <div class="dashboard-variance ${snapshot.variance !== null && snapshot.variance < 0 ? "is-negative" : ""}"><span>實際剩餘相對預算</span><strong>${varianceText}</strong><small>${varianceNote}</small></div>
-      <button class="text-link-button" data-goto="inputView" data-focus-section="monthlyCashflowSection" data-member-nav="budget" type="button">查看本月預算</button>
+    <label class="month-picker">查看月份 <input type="month" id="summaryMonth" value="${escapeHtml(snapshot.monthKey)}"></label>
+    ${reportCashflowSummaryHtml()}
+    ${monthCloseSummaryHtml()}
+    <section class="dashboard-section" id="dashboardRecentEntries" aria-labelledby="dashboardRecentTitle">
+      <h3 id="dashboardRecentTitle">記收支</h3>
+      <p>可在官方 LINE 記帳，也可以在這裡新增。</p>
+      <form id="quickLedgerForm" class="field-grid">
+        <label>類型<select name="type"><option value="expense">生活支出</option><option value="income">收入</option><option value="investment">投入投資</option><option value="investment_income">投資流入</option></select></label>
+        <label>金額<input name="amount" type="number" min="1" max="1000000000" step="1" required inputmode="numeric"></label>
+        <label>日期<input name="date" type="date" required value="${defaultEntryDate}"></label>
+        <label>備註<input name="note" maxlength="200" placeholder="例如：午餐"></label>
+        <button type="submit" class="primary-button">記一筆</button>
+        <button type="button" id="cancelLedgerEdit" class="text-link-button" hidden>取消修改</button>
+        <p id="quickLedgerStatus" role="status" aria-live="polite"></p>
+      </form>
+      ${snapshot.hasActualEntries ? `<details><summary>支出分類與明細</summary>${expenseCategoryOverviewHtml(snapshot.actual)}${ledgerBreakdownHtml(snapshot.actual)}</details>
+      <div class="dashboard-entry-list journal-ledger-wrap"><table class="journal-ledger"><caption>最近 ${snapshot.recentEntries.length} 筆記帳</caption>
+      <thead><tr><th>日期</th><th>項目</th><th>金額</th><th>操作</th></tr></thead><tbody>
+      ${snapshot.recentEntries.map(entry => `<tr><td>${escapeHtml(new Date(entry.occurredAt).toLocaleDateString('zh-TW', {timeZone:'Asia/Taipei', month:'numeric',day:'numeric'}))}</td><td>${escapeHtml(entry.note || entry.ticker || entry.category)}</td><td>${lineEntrySignedAmount(entry)}</td><td><button type="button" class="text-link-button" data-edit-entry="${escapeHtml(entry.id)}">修改</button><button type="button" class="text-link-button" data-delete-entry="${escapeHtml(entry.id)}">刪除</button></td></tr>`).join('')}
+      </tbody></table></div>` : '<p>這個月還沒有記帳。</p>'}
     </section>
-    <div class="dashboard-grid">
-      <section class="dashboard-section" id="dashboardRecentEntries" aria-labelledby="dashboardRecentTitle">
-        <div class="dashboard-section-head">
-          <div>
-            <span class="dashboard-kicker">LINE 同步</span>
-            <h3 id="dashboardRecentTitle">實際記帳明細</h3>
-          </div>
-          <span class="dashboard-status">${snapshot.hasActualEntries ? "已同步" : snapshot.usesLineSummary ? "本月無資料" : "等待資料"}</span>
-        </div>
-        ${snapshot.hasActualEntries ? `
-          ${expenseCategoryOverviewHtml(snapshot.actual)}
-          ${ledgerBreakdownHtml(snapshot.actual)}
-          <div class="dashboard-entry-list journal-ledger-wrap">
-            <table class="journal-ledger">
-              <caption>最近 ${Math.min(snapshot.recentEntries.length, 6)} 筆；其餘明細可於健檢報告的 LINE 記帳區查看。</caption>
-              <thead><tr><th scope="col">日期</th><th scope="col">描述</th><th scope="col">類型</th><th scope="col">金額</th></tr></thead>
-              <tbody>${snapshot.recentEntries.slice(0, 6).map((entry) => `
-                <tr class="dashboard-entry">
-                  <td>${escapeHtml(new Date(entry.occurredAt).toLocaleDateString("zh-TW", { month: "numeric", day: "numeric" }))}</td>
-                  <td>${escapeHtml(entry.note || entry.ticker || canonicalLedgerCategory(entry.type, entry.category))}<small>${escapeHtml(canonicalLedgerCategory(entry.type, entry.category))}</small></td>
-                  <td>${({ income: "收入", expense: "支出", investment: "投資買入", investment_income: "投資流入" })[entry.type] || "記帳"}</td>
-                  <td class="entry-${escapeHtml(entry.type)}">${lineEntrySignedAmount(entry)}</td>
-                </tr>
-              `).join("")}</tbody>
-            </table>
-          </div>
-        ` : `
-          <div class="dashboard-empty">
-            <strong>本月還沒有實際記帳</strong>
-            <p>預算已保留在家庭收支；回到官方 LINE 輸入「買早餐 65」、「本薪 50000」或「獎金 3000」，再按上方更新。</p>
-          </div>
-        `}
-      </section>
-      <section class="dashboard-section" aria-labelledby="dashboardReminderTitle">
-        <div class="dashboard-section-head">
-          <div>
-            <span class="dashboard-kicker">下一步</span>
-            <h3 id="dashboardReminderTitle">待處理提醒</h3>
-          </div>
-        </div>
-        <div class="dashboard-reminders">
-          ${reminders.map((item) => `
-            <article class="dashboard-reminder ${item.level}">
-              <span class="reminder-dot" aria-hidden="true"></span>
-              <p>${escapeHtml(item.text)}</p>
-              ${item.view ? `<button class="text-link-button" data-goto="${item.view}" data-focus-section="${item.section}" data-member-nav="${item.nav}" type="button">${item.label}</button>` : ""}
-            </article>
-          `).join("")}
-        </div>
-      </section>
-    </div>
-    <section class="dashboard-shortcuts" aria-label="常用功能">
-      <button data-goto="inputView" data-focus-section="monthlyCashflowSection" data-member-nav="budget" type="button"><span>預算</span><strong>查看月份現金流</strong></button>
-      <button data-goto="inputView" data-focus-section="etfAllocationSection" data-member-nav="invest" type="button"><span>投資</span><strong>管理 ETF 部位</strong></button>
-      <button data-goto="freeReportView" data-member-nav="report" type="button"><span>報告</span><strong>查看健檢結果</strong></button>
-    </section>
-    <div class="dashboard-secondary-actions">
-      <button class="text-link-button" data-goto="landingView" data-focus-section="quickCheckPanel" data-allow-member-onboarding="true" type="button">重新做五題健檢</button>
-    </div>
-  `;
+    <div class="dashboard-secondary-actions"><button class="text-link-button" data-goto="inputView" data-focus-section="householdCashflowSection" type="button">我的資料</button><button class="text-link-button" data-goto="freeReportView" data-member-nav="report" type="button">我的報告</button></div>`;
+  q('#summaryMonth').addEventListener('change', event => {if(event.target.value) refreshLineSummary({month:event.target.value});});
+  const form = q('#quickLedgerForm');
+  if (draft) {
+    for (const [name, value] of Object.entries(draft)) form.elements.namedItem(name).value = value;
+    if (requestId) form.dataset.requestId = requestId;
+    if (editingId) {
+      form.dataset.entryId = editingId;
+      form.querySelector('button[type="submit"]').textContent = '儲存修改';
+      q('#cancelLedgerEdit').hidden = false;
+    }
+    if (focusedName) form.elements.namedItem(focusedName)?.focus({preventScroll:true});
+  }
+  form.addEventListener('input', () => {delete form.dataset.requestId;});
+  q('#cancelLedgerEdit').onclick = () => {
+    form.reset();
+    delete form.dataset.entryId;
+    delete form.dataset.requestId;
+    form.querySelector('button[type="submit"]').textContent = '記一筆';
+    q('#cancelLedgerEdit').hidden = true;
+  };
+  form.addEventListener('submit', saveQuickLedgerEntry);
+  root.querySelectorAll('[data-edit-entry]').forEach(button => button.onclick = () => editQuickLedgerEntry(button.dataset.editEntry));
+  root.querySelectorAll('[data-delete-entry]').forEach(button => button.onclick = () => deleteQuickLedgerEntry(button.dataset.deleteEntry));
   bindGotoButtons();
+}
+
+function monthCloseSummaryHtml() {
+  const summary = state.reportMeta?.lineSummary;
+  const current = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit'}).format(new Date());
+  const month = summary?.month < current ? summary : summary?.previousMonthSummary;
+  if (!month) return '';
+  const hasData = month.hasData ?? Object.values(month.counts || {}).some(n => n > 0);
+  const hasInflow = Number(month.counts?.income || 0) + Number(month.counts?.investment_income || 0) > 0;
+  const conclusion = !hasData ? '這個月尚無記錄。' : !hasInflow ? '補上收入，查看月結。' : `這個月${month.remaining < 0 ? '流出超過流入' : '留下'} ${formatMoney(Math.abs(month.remaining))}。`;
+  return `<section class="month-close-summary" aria-label="月結摘要"><h3>${escapeHtml(month.month)} 月結</h3><p class="month-close-conclusion">${conclusion}</p><small>依目前記錄，補帳後自動更新。</small><button type="button" class="text-link-button" data-close-month="${escapeHtml(month.month)}">查看這個月</button></section>`;
+}
+
+async function saveQuickLedgerEntry(event) {
+  event.preventDefault();
+  const form = event.currentTarget, button = form.querySelector('button[type="submit"]');
+  const values = new FormData(form), status = q('#quickLedgerStatus');
+  button.disabled = true;
+  try {
+    form.dataset.requestId ||= crypto.randomUUID();
+    const entry = {
+      type: values.get('type'), amount: Number(values.get('amount')),
+      note: values.get('note'), occurredAt: values.get('date') + 'T12:00:00+08:00'
+    };
+    const editingId = form.dataset.entryId;
+    const url = editingId ? '/api/ledger/' + encodeURIComponent(editingId) : '/api/ledger';
+    await apiRequest(url, {
+      method: editingId ? 'PATCH' : 'POST',
+      body: JSON.stringify(editingId ? {patch:entry} : {...entry,requestId:form.dataset.requestId})
+    });
+    form.reset();
+    delete form.dataset.entryId;
+    delete form.dataset.requestId;
+    await refreshLineSummary({silent:true,month:String(values.get('date')).slice(0,7)});
+    showToast(editingId ? '記帳已更新' : '已記下這筆收支');
+  } catch(error) {status.textContent=error.message;button.disabled=false;}
+}
+
+async function editQuickLedgerEntry(id) {
+  const entry = dashboardSnapshot().recentEntries.find(item => item.id === id);
+  if (!entry) return;
+  const form = q('#quickLedgerForm');
+  form.dataset.entryId = id;
+  form.elements.namedItem('type').value = entry.type;
+  form.elements.namedItem('amount').value = entry.amount;
+  form.elements.namedItem('note').value = entry.note || '';
+  form.elements.namedItem('date').value = new Intl.DateTimeFormat('sv-SE', {
+    timeZone:'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit'
+  }).format(new Date(entry.occurredAt));
+  form.querySelector('button[type="submit"]').textContent = '儲存修改';
+  q('#cancelLedgerEdit').hidden = false;
+  form.elements.namedItem('amount').focus();
+}
+
+async function deleteQuickLedgerEntry(id) {
+  if (!window.confirm('確定刪除這筆記帳？')) return;
+  try {await apiRequest('/api/ledger/'+encodeURIComponent(id),{method:'DELETE'});await refreshLineSummary({silent:true});showToast('記帳已刪除');}
+  catch(error) {showToast(error.message);}
 }
 
 function updateProfileInputs() {
@@ -2351,8 +2170,8 @@ function quickValidationErrors() {
 
 function detailedValidationErrors() {
   const errors = [];
-  if (Number(state.profile.monthlyIncome) <= 0) errors.push("填寫月收入");
-  if (!Number.isFinite(Number(state.profile.fixedExpense)) || Number(state.profile.fixedExpense) < 0) errors.push("填寫固定支出");
+
+
   if (!Number.isFinite(Number(state.profile.cashSavings)) || Number(state.profile.cashSavings) < 0) errors.push("填寫現金存款");
   if (!state.consent.accepted) errors.push("回到首頁勾選報告保存與資料使用同意");
   return errors;
@@ -2475,16 +2294,8 @@ function applyQuickCheck() {
   state.profile.cashSavings = savings;
   state.profile.monthlyInvestment = monthlyInvestment;
   state.profile.retirementMonthlyNeed = Math.max(30000, Math.round(expense / 1000) * 1000);
-  const currentMonth = new Date().getMonth() + 1;
-  state.monthlyCashflows[currentMonth] = {
-    monthlyIncome: income,
-    fixedExpense: expense,
-    insuranceExpense: 0,
-    loanExpense: 0,
-    monthlyInvestment
-  };
   updateProfileInputs();
-  renderMonthlyCashflows();
+
   refreshReports();
   persist();
 }
@@ -2518,9 +2329,9 @@ function hasEnteredHoldings(holdings) {
 function workspaceNavHtml(active = "freeReportView", activeSection = "") {
   const items = [
     { view: "freeReportView", label: "健檢結果" },
-    { view: "inputView", label: "家庭收支", section: "householdCashflowSection" },
-    { view: "inputView", label: "ETF 部位配置", section: "etfAllocationSection" },
-    { view: "inputView", label: "月份現金流", section: "monthlyCashflowSection" }
+    { view: "inputView", label: "我的資料", section: "householdCashflowSection" },
+    { view: "inputView", label: "我的投資", section: "etfAllocationSection" },
+    { view: "dashboardView", label: "記收支", section: "dashboardRecentEntries" }
   ];
   return `
     <nav class="workspace-nav" aria-label="報告工作台導覽">
@@ -2544,11 +2355,14 @@ function decorateHoldingDependentReport(report) {
   const score = q("#freeReport .score-panel");
   if (!score) return;
   const metricValues = score.querySelectorAll(".metric strong");
-  if (metricValues[1]) metricValues[1].textContent = "需先填 ETF 部位";
-  if (metricValues[2]) metricValues[2].textContent = "尚未填寫";
+  if (metricValues[1]) metricValues[1].textContent = "—";
+  if (metricValues[2]) metricValues[2].textContent = "—";
 }
 
 function scoreHtml(report) {
+  if (authState.user?.onboardingCompleted && !dashboardSnapshot().hasActualInflow) {
+    return '<section class="score-panel"><h3>財務摘要</h3><strong class="missing-value" aria-label="尚無足夠記帳資料">—</strong><p>補上收入與支出後查看分析。</p></section>';
+  }
   return `
     <section class="score-panel report-score-panel" id="reportScore" data-report-block="score">
       <span class="badge">${report.status}</span>
@@ -2556,7 +2370,7 @@ function scoreHtml(report) {
         <strong>${report.score}</strong>
       </div>
       <div class="metrics">
-        <div class="metric"><span>每月可用現金流</span><strong>${formatMoney(investableCashflow(report.profile))}</strong></div>
+        <div class="metric"><span>本月結餘</span><strong>${formatMoney(investableCashflow(report.profile))}</strong></div>
         <div class="metric"><span>投資年配息估算（已知部分）</span><strong>${formatMoney(annualDividend(report.holdings))}</strong><small>${escapeHtml(yieldCoverageNote(report.holdings))}</small></div>
         <div class="metric"><span>高股息依賴</span><strong>${pct(report.highDividendRatio)}</strong></div>
         <div class="metric"><span>退休缺口</span><strong>${premiumData ? formatMoney(report.gap.gap) : "需完整規劃"}</strong></div>
@@ -2620,7 +2434,7 @@ function dataSourceHtml() {
         <div class="metric"><span>狀態</span><strong>${quality.status === "failed" ? "錯誤" : quality.warnings.length ? "有警示" : "通過"}</strong></div>
       </div>
       <p class="panel-note">正式入庫只採官方或可追溯來源；缺少 00878 成分股權重或全市場 ETF 分類時，會保留缺資料狀態，不用第三方資料硬補。</p>
-      ${missing.length ? `<ul class="feature-list">${missing.map((item) => `<li>${item}</li>`).join("")}</ul>` : `<p>目前 ETF 主檔與配息快照已可使用。</p>`}
+      ${missing.length ? `<ul class="feature-list">${missing.map((item) => `<li>${item}</li>`).join("")}</ul>` : `<p>${quality.counts.etfs && quality.counts.distributions ? '目前 ETF 主檔與配息快照已可使用。' : '部分資料尚未載入，缺值不代表零。'}</p>`}
     </section>
   `;
 }
@@ -2633,12 +2447,12 @@ function stockExposureHtml(report) {
     <section class="panel">
       <h3>整體股票重疊度</h3>
       <div class="metrics">
-        <div class="metric"><span>重疊風險</span><strong>${report.overlap.score === null ? "待確認" : Math.round(report.overlap.score)}</strong></div>
+        <div class="metric"><span>重疊風險</span><strong>${report.overlap.score === null ? "—" : Math.round(report.overlap.score)}</strong></div>
         <div class="metric"><span>最大股票曝險</span><strong>${report.overlap.topStock.ticker}</strong></div>
-        <div class="metric"><span>最大占比</span><strong>${report.overlap.stockExposure.rows.length ? pct(report.overlap.topStock.share) : "待確認"}</strong></div>
-        <div class="metric"><span>穿透覆蓋率</span><strong>${pct(exposure.coverageRate)}</strong></div>
+        <div class="metric"><span>最大占比</span><strong>${report.overlap.stockExposure.rows.length ? pct(report.overlap.topStock.share) : "—"}</strong></div>
+        <div class="metric"><span>穿透覆蓋率</span><strong>${total > 0 ? pct(exposure.coverageRate) : "—"}</strong></div>
       </div>
-      <p>${report.overlap.message}</p>${portfolioResultHtml(report.overlap.stockExposure.result)}
+      <p>${report.overlap.score === null ? "—" : report.overlap.message}</p>${portfolioResultHtml(report.overlap.stockExposure.result)}
       <div class="inline-table">
         <div class="table-title">
           <h3>股票族群總佔比</h3>
@@ -2761,29 +2575,19 @@ function trustSourceHtml() {
 }
 
 function reportCashflowSummaryHtml() {
-  const snapshot = dashboardSnapshot();
-  const isActual = snapshot.hasActualEntries;
-  const cashflow = isActual ? snapshot.actual : snapshot.budget;
-  const sourceLabel = isActual ? "實際" : "預算";
-  const status = isActual ? "LINE 已同步" : snapshot.usesLineSummary ? "本月尚無實際帳" : "依目前預算";
-  return `
-    <section class="report-cashflow-summary" id="reportCashflowSummary" data-report-block="cashflow">
-      <div class="report-block-heading">
-        <div>
-          <span class="eyebrow">${escapeHtml(snapshot.monthLabel)}</span>
-          <h3>本月${sourceLabel}帳</h3>
-        </div>
-        <span class="dashboard-status">${status}</span>
-      </div>
-      <div class="report-cashflow-grid">
-        <article><span>${sourceLabel}收入</span><strong>${formatMoney(cashflow.income)}</strong></article>
-        <article><span>${sourceLabel}支出</span><strong>${formatMoney(cashflow.expense)}</strong></article>
-        <article><span>${sourceLabel}投資</span><strong>${formatMoney(cashflow.investment)}</strong></article>
-        <article class="${cashflow.remaining < 0 ? "is-negative" : ""}"><span>${sourceLabel}剩餘</span><strong>${formatMoney(cashflow.remaining)}</strong></article>
-      </div>
-      <button class="text-link-button" data-goto="inputView" data-focus-section="monthlyCashflowSection" data-member-nav="budget" type="button">查看本月預算</button>
-    </section>
-  `;
+  const snapshot = dashboardSnapshot(), cashflow = snapshot.actual;
+  const value = amount => snapshot.hasActualEntries ? formatMoney(amount) : '—';
+  return `<section class="report-cashflow-summary" data-report-block="cashflow">
+    <h3>${escapeHtml(snapshot.monthLabel)}收支</h3>
+    <div class="report-cashflow-grid">
+      <article><span>收入</span><strong>${value(cashflow.income)}</strong></article>
+      <article><span>生活支出</span><strong>${value(cashflow.expense)}</strong></article>
+      <article><span>本月結餘</span><strong>${value(cashflow.remaining)}</strong></article>
+    </div>
+    ${snapshot.hasActualEntries && (cashflow.investment || cashflow.investmentIncome) ? `<p>投入投資 ${formatMoney(cashflow.investment)} · 投資流入 ${formatMoney(cashflow.investmentIncome)}</p>` : ''}
+    <p>${escapeHtml(dashboardReminders(snapshot)[0].text)}</p>
+    ${snapshot.hasActualEntries ? cashflowCompositionHtml(cashflow, '收支分配') : ''}
+  </section>`;
 }
 
 function missingHoldingCalloutHtml(report) {
@@ -3022,10 +2826,10 @@ function lineSyncHtml() {
         ` : ""}
         ${ledgerBreakdownHtml(summary)}
         ${ledgerEditableEntriesHtml(summary.entries || summary.recentEntries || [])}
-        <p class="panel-note">已同步 ${escapeHtml(summary.month)} 的實際記帳與 ETF 部位；實際帳不會覆蓋年度或月份預算。</p>
+        <p class="panel-note">已同步 ${escapeHtml(summary.month)} 的實際記帳與 ETF 部位；收支摘要與報告共用實際記帳。</p>
         <p class="panel-note">LINE 使用者識別碼會雜湊保存，記帳備註與來源加密保存；記帳保留 3 年，可隨時刪除全部 LINE 財務資料。</p>
         <div class="button-row">
-          <button class="secondary-button" data-goto="inputView" data-focus-section="monthlyCashflowSection" type="button">查看月份現金流</button>
+          <button class="secondary-button" data-goto="dashboardView" data-member-nav="overview" type="button">查看收支摘要</button>
           <button class="secondary-button" data-goto="inputView" data-focus-section="etfAllocationSection" type="button">查看 ETF 部位</button>
           <button class="secondary-button danger-button" id="deleteLineDataBtn" type="button">刪除全部 LINE 財務資料</button>
         </div>
@@ -3088,7 +2892,7 @@ function applyLineSummaryToState(summary) {
     if (summary.profile?.updatedAt || summary.financialSettings || summary.holdings?.length || summary.etfPositions?.length) syncLineEtfPositions(summary.holdings || summary.etfPositions || []);
   }
   updateProfileInputs();
-  renderMonthlyCashflows();
+
   state.reportMeta.lineAppliedAt = new Date().toISOString();
   enrichHoldingsFromDatabase();
   renderHoldings();
@@ -3119,16 +2923,20 @@ async function createLineBinding() {
   }
 }
 
-async function refreshLineSummary({ silent = false } = {}) {
-  const meta = state.reportMeta;
+let summaryRequestSequence = 0;
+async function refreshLineSummary({ silent = false, month = state.reportMeta?.lineSummary?.month } = {}) {
+  const meta = state.reportMeta || (state.reportMeta = {});
   const requestedFinancialSignature = JSON.stringify(financialSettingsSnapshot());
+  const requestSequence = ++summaryRequestSequence;
+  const requestOwner = financialOwner();
   if (!backendAvailable() || (!authState.authenticated && (!meta?.reportId || !meta.accessCode))) return null;
   try {
     const reportQuery = meta?.reportId ? `&reportId=${encodeURIComponent(meta.reportId)}` : "";
     const reportHeaders = meta?.accessCode ? { "X-Report-Access-Code": meta.accessCode } : {};
-    const result = await apiRequest(`/api/users/me/cashflow?limit=20${reportQuery}`, {
+    const result = await apiRequest(`/api/users/me/cashflow?limit=20${month ? `&month=${encodeURIComponent(month)}` : ""}${reportQuery}`, {
       headers: reportHeaders
     });
+    if (requestSequence !== summaryRequestSequence || requestOwner !== financialOwner()) return null;
     if (result.cashflow.linked && !result.cashflow.profile?.updatedAt) {
       const existingHoldings = result.cashflow.holdings || [];
       const [profileResult, holdingsResult] = await Promise.all([
@@ -3155,6 +2963,7 @@ async function refreshLineSummary({ silent = false } = {}) {
       result.cashflow.holdings = holdingsResult.holdings;
       result.cashflow.etfPositions = holdingsResult.holdings.map((holding) => ({ ...holding, count: 0 }));
     }
+    if (requestSequence !== summaryRequestSequence || requestOwner !== financialOwner()) return null;
     state.reportMeta.lineSummary = result.cashflow;
     if (result.cashflow.linked) state.reportMeta.lineBinding = { status: "linked", linkedAt: result.cashflow.linkedAt };
     if (JSON.stringify(financialSettingsSnapshot()) === requestedFinancialSignature) applyLineSummaryToState(result.cashflow);
@@ -3228,7 +3037,7 @@ async function syncWebFinancialData({ silent = false } = {}) {
   const headers = meta.accessCode ? { "X-Report-Access-Code": meta.accessCode } : {};
   const save = async () => {
     if (financialOwner() !== owner) return false;
-    setFinancialSaveStatus("saving", "正在儲存年度預設、月份設定與持股部位…");
+    setFinancialSaveStatus("saving", "正在儲存個人資料與持股部位…");
     try {
       await apiRequest("/api/financial-settings", { method: "PATCH", headers,
         body: JSON.stringify({ reportId: meta.reportId || null, settings: snapshot }) });
@@ -3237,7 +3046,7 @@ async function syncWebFinancialData({ silent = false } = {}) {
       persist();
       if (latestSaved) setFinancialSaveStatus("saved", "已儲存並同步，可重新開啟網站查看。");
       else setFinancialSaveStatus("pending", "先前修改已同步，還有新的變更待儲存。");
-      if (!silent && latestSaved) showToast("年度預設、月份設定與 ETF 部位已儲存並同步");
+      if (!silent && latestSaved) showToast("個人資料與 ETF 部位已儲存並同步");
       return true;
     } catch (error) {
       persist();
@@ -3295,7 +3104,7 @@ async function deleteAllLineData() {
     delete state.reportMeta.lineBinding;
     delete state.reportMeta.lineAppliedAt;
     persist();
-    renderMonthlyCashflows();
+
     renderHoldings();
     refreshReports();
     showToast("已刪除全部 LINE 財務資料與綁定。");
@@ -3342,7 +3151,7 @@ async function restoreSavedReport() {
     applyEntitlements(result.report.entitlements || []);
     updateProfileInputs();
     syncQuizInputs();
-    renderMonthlyCashflows();
+
     renderHoldings();
     refreshReports();
     persist();
@@ -3374,6 +3183,11 @@ async function deleteSavedReport() {
 
 function renderFreeReport() {
   const report = latestReport;
+  if (authState.user?.onboardingCompleted && !dashboardSnapshot().hasActualInflow) {
+    q('#freeReport').innerHTML = `${workspaceNavHtml('freeReportView')}${reportCashflowSummaryHtml()}${monthCloseSummaryHtml()}${scoreHtml(report)}${reportUpgradeCtaHtml()}`;
+    bindGotoButtons();
+    return;
+  }
   q("#freeReport").innerHTML = `
     ${workspaceNavHtml("freeReportView")}
     <div class="report-value-sequence">
@@ -3396,9 +3210,9 @@ function renderFreeReport() {
         <h3>退休缺口方向</h3>
         <p>${premiumData ? `${state.simulationYears} 年後推估資產 ${formatMoney(report.gap.projected)}，距離目標仍差 ${formatMoney(report.gap.gap)}。` : "退休缺口與長期資產規劃需開通完整功能後試算。"}</p>
       </section>
-      <section class="panel locked">
-        <h3>現金流預覽</h3>
-        <p>目前每月可用現金流約 ${formatMoney(investableCashflow(report.profile))}。月份月曆與 ETF 配息壓力測試需升級後查看。</p>
+      <section class="panel">
+        <h3>現金流摘要</h3>
+        <p>目前每月可用現金流約 ${formatMoney(investableCashflow(report.profile))}。${state.paidUnlocked ? "可由完整報告查看月份月曆與配息試算。" : "月份月曆與配息試算可於開通後查看。"}</p>
       </section>
     </div>
   `;
@@ -3418,79 +3232,60 @@ function renderFreeReport() {
 }
 
 function renderUpgrade() {
-  {
-  const consultationBalanceTwd = Math.max(0, consultationFeeTwd - consultationDepositTwd);
-  const upgradeIntro = q("#upgradeView .section-title p");
-  if (upgradeIntro) {
-    upgradeIntro.textContent = `完整報告 ${formatTwd(fullReportPriceTwd)}；一對一諮詢總費用 ${formatTwd(consultationFeeTwd)}，訂金 ${formatTwd(consultationDepositTwd)} 已包含在總費用內。`;
-  }
-  const paymentAvailable = false;
-  const plans = [
-    { name: "免費報告", price: "NT$0", status: "目前方案", key: "free", features: ["財務體質分數", "現金流摘要", "3 個優先風險"] },
-    { name: "完整報告", price: formatTwd(fullReportPriceTwd), action: state.paidUnlocked ? "已解鎖" : paymentAvailable ? "使用 LINE Pay 付款" : "聯絡管理員開通", key: "paid", disabled: false, highlight: true, features: ["整體股票重疊度分析", "高股息依賴與壓力測試", "資產模擬與月份月曆", "PDF/列印匯出"] },
-    { name: "一對一現金流諮詢", price: formatTwd(consultationFeeTwd), priceNote: "總費用", action: state.consultingUnlocked ? "訂金已支付" : paymentAvailable ? `使用 LINE Pay 支付 ${formatTwd(consultationDepositTwd)} 訂金` : "聯絡管理員開通", key: "consulting", disabled: !paymentAvailable && !state.consultingUnlocked, features: [`訂金 ${formatTwd(consultationDepositTwd)} 已包含在總費用內`, `預約確認後再支付尾款 ${formatTwd(consultationBalanceTwd)}`, "人工檢視 ETF、股票與現金流"] }
-  ];
-  const providerNotice = !paymentAvailable ? `
-    <section class="panel payment-status-panel" role="status">
-      <span class="badge">LINE Pay</span>
-      <p>完整功能採會員手動開通，持續有效至撤銷；本網站暫不提供線上付款。</p>
-    </section>
-  ` : paymentRuntime.environment !== "production" ? `
-    <section class="panel payment-status-panel" role="status">
-      <span class="badge">Sandbox</span>
-      <p>目前為 LINE Pay 測試環境，不會向真實客戶收款。</p>
-    </section>
-  ` : "";
-  const paymentNotice = state.payment?.message ? `
-    <section class="panel payment-status-panel">
-      <span class="badge">${escapeHtml(state.payment.lastStatus || "payment")}</span>
-      <p>${escapeHtml(state.payment.message)}</p>
-      ${state.payment.lastOrderId ? `<button class="secondary-button" id="refreshPaymentStatusBtn" type="button">重新確認付款狀態</button>` : ""}
-    </section>
-  ` : "";
-  const consultationLinks = `
-    <section class="panel consultation-booking-panel" id="consultationBookingPanel">
-      <span class="eyebrow">諮詢預約</span>
-      <h3>一對一現金流諮詢 ${formatTwd(consultationFeeTwd)}</h3>
-      <p class="panel-note">先支付訂金 ${formatTwd(consultationDepositTwd)} 保留名額；訂金已包含在總費用內，預約確認後再支付尾款 ${formatTwd(consultationBalanceTwd)}。</p>
-      <div class="cta-grid">
-        ${consultationLineUrl
-          ? `<a class="primary-button cta-link" href="${escapeHtml(consultationLineUrl)}" target="_blank" rel="noopener noreferrer">LINE 預約</a>`
-          : ""}
-        <a class="${consultationLineUrl ? "secondary-button" : "primary-button"} cta-link" href="${escapeHtml(consultationIgUrl)}" target="_blank" rel="noopener noreferrer">IG 預約</a>
-      </div>
-    </section>
-  `;
-  q("#plans").innerHTML = providerNotice + paymentNotice + plans.map((plan) => `
-    <article class="plan-card ${plan.highlight ? "highlight" : ""}">
-      <h3>${plan.name}</h3>
-      <div class="price">${plan.price}</div>
-      ${plan.priceNote ? `<span class="price-note">${plan.priceNote}</span>` : ""}
-      <ul class="feature-list">${plan.features.map((item) => `<li>${item}</li>`).join("")}</ul>
-      ${plan.status
-        ? `<span class="plan-status" aria-label="${plan.name}${plan.status}">${plan.status}</span>`
-        : `<button class="${plan.highlight ? "primary-button" : "secondary-button"}" data-plan="${plan.key}" type="button"${plan.disabled ? " disabled aria-disabled=\"true\"" : ""}>${plan.action}</button>`}
-    </article>
-  `).join("") + consultationLinks;
+  // Background ledger/report refreshes must not discard an unfinished payment form.
+  const plans=q('#plans'), renderKey=JSON.stringify([authState.user?.id || null,Boolean(state.paidUnlocked)]);
+  if(plans.dataset.renderKey===renderKey && q('#manualPaymentOpen'))return;
+  plans.dataset.renderKey=renderKey;
+  q('#upgradeView .section-title p').textContent='一次 NT$300，同一 LINE 帳號持續查看更新的完整報告。';
+  q('#plans').innerHTML=`
+    <article class="plan-card"><h3>免費報告</h3><strong class="price">NT$0</strong><p>先掌握本月收支與優先調整方向。</p></article>
+    <article class="plan-card highlight"><span class="badge">一次買斷</span><h3>完整報告</h3><strong class="price">NT$300</strong>
+      <p>新增或修改收支、持股後，仍可查看更新的完整報告。</p>
+      <ul class="feature-list"><li>同一 LINE 帳號持續使用，不按次收費</li><li>股票重疊分析、配息壓力測試</li><li>資產模擬、現金流月曆、列印報告</li></ul>
+      <button class="primary-button" type="button" id="manualPaymentOpen">${state.paidUnlocked?'開啟完整報告':'查看付款方式與核款進度'}</button></article>
+    <section class="panel manual-payment" id="manualPaymentPanel" hidden aria-label="完整報告付款"></section>
+    <details class="panel"><summary>需要一對一諮詢？</summary><p>一對一諮詢總費用 ${formatTwd(consultationFeeTwd)}，與完整報告分開預約。請先聯絡確認時間與付款方式。</p>
+      <a class="secondary-button cta-link" href="${escapeHtml(consultationIgUrl)}" target="_blank" rel="noopener noreferrer">IG 諮詢預約</a>
+      ${consultationLineUrl?'<a class="secondary-button cta-link" href="'+escapeHtml(consultationLineUrl)+'" target="_blank" rel="noopener noreferrer">LINE 諮詢預約</a>':''}</details>`;
+  q('#manualPaymentOpen').onclick=()=>state.paidUnlocked?goTo('paidReportView'):loadManualPayment();
+}
 
-  q("#plans").querySelectorAll("[data-plan]").forEach((button) => {
-    button.addEventListener("click", async () => {
-      if (button.dataset.plan === "paid") {
-        if (state.paidUnlocked) return goTo("paidReportView");
-        showToast("請聯絡管理員，核對會員編號後手動開通完整功能。");
-      }
-      if (button.dataset.plan === "consulting") {
-        if (state.consultingUnlocked) return showToast("諮詢訂金已付款，可用下方 IG 或 LINE 預約。");
-        await startCheckout("consultation_deposit");
-      }
-      persist();
-      refreshReports();
-    });
-  });
-  q("#refreshPaymentStatusBtn")?.addEventListener("click", () => {
-    checkPaymentStatus().catch((error) => showToast(error.message));
-  });
-  }
+async function loadManualPayment() {
+  const panel=q('#manualPaymentPanel');if(!panel)return;
+  panel.hidden=false;panel.innerHTML='<p role="status">正在確認付款進度…</p>';
+  try { renderManualPayment(await apiRequest('/api/users/me/manual-payment')); }
+  catch(e){ panel.innerHTML='<p role="alert">'+escapeHtml(e.message)+'</p><button class="secondary-button" type="button" id="manualRetry">重試</button>';q('#manualRetry').onclick=loadManualPayment; }
+}
+function renderManualPayment(data) {
+  const panel=q('#manualPaymentPanel');if(!panel)return;
+  const r=data.request,p=data.product;panel.hidden=false;
+  if(data.access.fullReport){panel.innerHTML='<h3 tabindex="-1">完整報告已開通</h3><p>不需要再次付款。</p><button class="primary-button" id="manualReport" type="button">查看更新的報告</button>';q('#manualReport').onclick=async()=>{await refreshMemberAccess();refreshReports();goTo('paidReportView');};return;}
+  const labels={awaiting_payment:'等待付款回報',pending:'核款中',approved:'已核款',rejected:'需要重新核對'};
+  panel.innerHTML=`<h3 tabindex="-1">${r?labels[r.status]:'LINE Pay 個人轉帳'}</h3>
+    <ol class="payment-steps" aria-label="付款開通流程"><li>① 轉帳 NT$300</li><li>② 回報付款</li><li>③ 核款後開通</li></ol>
+    <p>回報後，預計 ${escapeHtml(p.reviewTime)}完成核款與開通。</p>
+    ${r?'<p class="payment-reference">回報編號：'+escapeHtml(r.id)+'</p>':''}
+    ${r?.status==='pending'?'<p role="status">付款回報已送出，正在等待人工核款。請勿重複轉帳。</p>':''}
+    ${r?.reviewNote?'<p>核款說明：'+escapeHtml(r.reviewNote)+'</p>':''}
+    ${r?.status==='approved'?'<p>此筆付款已核款，但目前帳號沒有完整報告權限。請聯絡管理員核對，勿再次轉帳。</p>':''}
+    ${!r||r.status==='rejected'?'<p>付款前請先建立回報編號，將這筆付款綁定目前的 LINE 會員。</p><button class="primary-button" id="manualCreate" type="button">'+(r?'重新建立回報（已付款請勿再轉帳）':'建立付款回報編號')+'</button>':''}
+    ${r?.status==='awaiting_payment'?`<div class="payment-transfer"><div><img class="payment-qr" src="./assets/linepay-personal-qr.jpg" alt="LINE Pay 個人轉帳收款 QR Code，收款人 chendino080077" width="482" height="485" />
+      <a class="secondary-button cta-link" href="./assets/linepay-personal-qr.jpg" download="linepay-chendino080077.jpg">儲存收款碼</a></div>
+      <div><p>應付 <strong>NT$300</strong></p><p>收款人：<strong>${escapeHtml(p.recipient)}</strong></p><p>轉帳前，請核對 LINE Pay 顯示的收款人。名稱不符請先停止付款並聯絡管理員。</p><details><summary>我正在用同一支手機</summary><p>先儲存收款碼，再於 LINE Pay 掃碼頁選取圖片；若你的版本不支援圖片辨識，請用另一個螢幕顯示收款碼。</p></details></div></div>
+      <form id="manualPaymentForm"><h4>已完成轉帳？</h4><p>只填核款所需資料，不需上傳帳戶截圖。</p>
+        <label>轉帳顯示名稱<input name="payer" required maxlength="80" autocomplete="off" /></label>
+        <label>LINE Pay 交易編號<input name="reference" required maxlength="80" autocomplete="off" /></label>
+        <label>轉帳日期與時間（台灣時間）<input name="paidAt" type="datetime-local" required /></label>
+        <label class="payment-confirm"><input name="confirmed" type="checkbox" required />我已轉帳 NT$300 給 chendino080077</label>
+        <button class="primary-button" type="submit">送出付款回報</button><p>送出回報不會立即開通，請等待人工核款。</p></form>`:''}
+    <p id="manualPaymentError" role="alert"></p><button class="secondary-button" id="manualRefresh" type="button">更新核款進度</button>`;
+  panel.querySelector('h3').focus();
+  q('#manualRefresh').onclick=loadManualPayment;
+  const perform=async(button,task)=>{button.disabled=true;try{await task();await loadManualPayment();}catch(e){q('#manualPaymentError').textContent=e.message;button.disabled=false;}};
+  if(q('#manualCreate'))q('#manualCreate').onclick=e=>perform(e.currentTarget,()=>apiRequest('/api/users/me/manual-payment',{method:'POST',body:'{}'}));
+  if(q('#manualPaymentForm'))q('#manualPaymentForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget,button=f.querySelector('button');
+    const paidAt=new Date(f.elements.paidAt.value+'+08:00');if(!Number.isFinite(paidAt.getTime()))return;
+    perform(button,()=>apiRequest('/api/users/me/manual-payment/'+r.id+'/submit',{method:'POST',body:JSON.stringify({payer:f.elements.payer.value,reference:f.elements.reference.value,paidAt:paidAt.toISOString(),amount:300,confirmed:f.elements.confirmed.checked})}));};
 }
 
 function renderDatabaseView() {
@@ -3536,7 +3331,7 @@ function renderDatabaseView() {
           <article>
             <strong>${escapeHtml(sourceNames[name] || name)}</strong>
             <span class="source-date">資料日期：${escapeHtml(source.sourceDataDate || "官方端點未提供日期")}</span>
-            <span class="badge" title="${escapeHtml(source.status || "unknown")}">${escapeHtml(sourceStatuses[source.status] || "待確認")}</span>
+            <span class="badge" title="${escapeHtml(source.status || "unknown")}">${escapeHtml(sourceStatuses[source.status] || "—")}</span>
             <small>${escapeHtml(source.evidence || "尚無來源說明")}</small>
           </article>
         `).join("")}
@@ -3831,18 +3626,27 @@ function premiumPlaceholderHtml() {
 
 function renderPaidReport() {
   const report = latestReport;
+  const reportRoot=q('#paidReport');
+  const openDisclosures=new Set([...reportRoot.querySelectorAll('details[open]')].map(node=>node.querySelector('summary')?.textContent));
+  const focusedDisclosure=reportRoot.querySelector('summary:focus')?.textContent;
   if (!state.paidUnlocked || !premiumData) {
     q("#paidReport").innerHTML = premiumPlaceholderHtml();
     bindGotoButtons();
     return;
   }
+  if (!dashboardSnapshot().hasActualInflow) {
+    q('#paidReport').innerHTML = `${reportCashflowSummaryHtml()}${scoreHtml(report)}${stockExposureHtml(report)}`;
+    bindGotoButtons();
+    return;
+  }
   q("#paidReport").innerHTML = `
+    ${reportCashflowSummaryHtml()}
     ${scoreHtml(report)}
-    <p class="panel-note">${premiumData.assumptions.map(escapeHtml).join("；")}</p>
+    <details class="panel"><summary>試算依據與限制</summary><ul>${premiumData.assumptions.map(a=>`<li>${escapeHtml(a)}</li>`).join("")}</ul></details>
     <div class="stack">
       ${breakdownHtml(report)}
       ${risksHtml(report, true)}
-      ${dataSourceHtml()}
+      <details class="panel"><summary>資料來源與更新狀態${etfDataQuality.warnings.length?'（有缺項）':''}</summary>${dataSourceHtml()}</details>
       ${stockExposureHtml(report)}
       <section class="panel">
         <h3>配息壓力測試</h3>
@@ -3867,8 +3671,9 @@ function renderPaidReport() {
         </div>
       </section>
       <section class="panel">
-        <h3>個人化調整建議</h3>
-        <ul class="feature-list">${report.actions.map((item) => `<li>${item}</li>`).join("")}</ul>
+        <h3>下一步，先做這件事</h3>
+        <p>${escapeHtml(report.actions[0] || '先持續記錄本月收支。')}</p>
+        ${report.actions.length>1?`<details><summary>其他調整方向</summary><ul class="feature-list">${report.actions.slice(1).map(item=>`<li>${escapeHtml(item)}</li>`).join('')}</ul></details>`:''}
       </section>
       <section class="panel">
         <h3>一對一諮詢</h3>
@@ -3877,10 +3682,21 @@ function renderPaidReport() {
       </section>
     </div>
   `;
+  reportRoot.querySelectorAll('details').forEach(node=>{
+    const summary=node.querySelector('summary');
+    if(openDisclosures.has(summary?.textContent))node.open=true;
+    if(focusedDisclosure && summary?.textContent===focusedDisclosure)summary.focus({preventScroll:true});
+  });
   bindGotoButtons();
 }
 
 function renderSimulation() {
+  if (authState.user?.onboardingCompleted && !dashboardSnapshot().hasActualInflow) {
+    q('#simulationTable').innerHTML = '<p>補上收入與支出後查看模擬。</p>';
+    const canvas = q('#simulationChart');
+    canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
   if(!state.paidUnlocked||!premiumData){q('#simulationTable').innerHTML=premiumPlaceholderHtml();bindGotoButtons();const canvas=q('#simulationChart');canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);return;}
   drawSimulationChart(latestReport.simulation);
   q("#simulationTable").innerHTML = `
@@ -3907,6 +3723,10 @@ function renderSimulation() {
 
 function drawSimulationChart(rows) {
   const canvas = q("#simulationChart");
+  if (authState.user?.onboardingCompleted && !dashboardSnapshot().hasActualInflow) {
+    canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+    return;
+  }
   const containerWidth = canvas.parentElement.clientWidth - 36;
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.max(200, containerWidth) * dpr;
@@ -3961,28 +3781,22 @@ function drawSimulationChart(rows) {
 }
 
 function renderCalendar() {
-  if(!state.paidUnlocked||!premiumData){q('#cashflowCalendar').innerHTML=premiumPlaceholderHtml();bindGotoButtons();return;}
-  q("#cashflowCalendar").innerHTML = latestReport.calendar.map((month) => `
-    <article class="calendar-card ${month.status}">
-      <div class="panel-head">
-        <h3>${month.month}</h3>
-        <span class="badge">${month.status === "pending" ? "待輸入" : month.status === "safe" ? "安全" : month.status === "watch" ? "普通" : "壓力"}</span>
-      </div>
-      <div>
-        <div class="kv"><span>收入</span><strong>${month.income === null ? "未輸入" : formatMoney(month.income)}</strong></div>
-        <div class="kv"><span>支出</span><strong>${month.expenses === null ? "未輸入" : formatMoney(month.expenses)}</strong></div>
-        <div class="kv"><span>ETF 配息</span><strong>${formatMoney(month.dividend)}</strong></div>
-        <div class="kv"><span>可投資金額</span><strong>${month.investable === null ? "未計算" : formatMoney(month.investable)}</strong></div>
-      </div>
-      ${month.dividendEvents.length ? `<ul class="mini-list">${month.dividendEvents.map((item) => `<li>${item.ticker} ${item.payDate} 每單位 ${item.amountPerUnit}</li>`).join("")}</ul>` : ""}
-      <p>${month.reminder}</p>
-    </article>
-  `).join("");
+  if (!state.paidUnlocked || !premiumData) {q('#cashflowCalendar').innerHTML=premiumPlaceholderHtml();bindGotoButtons();return;}
+  q('#cashflowCalendar').innerHTML = `<p>實際記帳 · ${escapeHtml(premiumData.cashflowPeriod || '')}</p>` + latestReport.calendar.map(month => `
+    <article class="calendar-card ${month.status}"><h3>${escapeHtml(month.monthKey || month.month)}</h3>
+      <div class="kv"><span>收入與投資流入</span><strong>${month.income == null ? '—' : formatMoney(month.income)}</strong></div>
+      <div class="kv"><span>生活支出</span><strong>${month.expenses == null ? '—' : formatMoney(month.expenses)}</strong></div>
+      <div class="kv"><span>投入投資</span><strong>${month.investment == null ? '—' : formatMoney(month.investment)}</strong></div>
+      <div class="kv"><span>本月結餘</span><strong>${month.investable == null ? '—' : formatMoney(month.investable)}</strong></div>
+      ${month.dividendEvents.length ? `<details><summary>預計配息事件</summary><ul>${month.dividendEvents.map(item=>`<li>${escapeHtml(item.ticker)} ${escapeHtml(item.payDate)} 每單位 ${item.amountPerUnit}</li>`).join('')}</ul><p>依公告與持有單位估算；結餘採實際入帳紀錄。</p></details>` : ''}
+      <p>${escapeHtml(month.reminder || '')}</p>
+    </article>`).join('');
 }
 
 async function loadAdminDashboard() {
   if(memberAccess.role!=='admin')return showToast('需要管理員權限');
   await loadMemberAdmin();
+  await loadManualPaymentAdmin();
   const key = "";
   const status = q("#adminStatus");
   status.textContent = "正在載入客戶資料";
@@ -4118,9 +3932,6 @@ function scrollToWorkspaceSection(sectionId) {
   if (!sectionId) return;
   window.setTimeout(() => {
     q(`#${sectionId}`)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-    if (sectionId === "monthlyCashflowSection") {
-      centerActiveMonthTab();
-    }
   }, 180);
 }
 
@@ -4177,7 +3988,7 @@ async function goTo(viewId, sectionId = "", memberNav = "", options = {}) {
   sessionStorage.setItem(viewSessionKey, viewId);
   document.querySelectorAll(".view").forEach((view) => view.classList.toggle("is-active", view.id === viewId));
   document.querySelectorAll(".tab").forEach((tab) => {
-    const selected=tab.dataset.view===viewId;
+    const selected=tab.dataset.memberNav ? tab.dataset.memberNav===activeMemberNav : tab.dataset.view===viewId;
     tab.classList.toggle("is-active",selected);
     if(selected)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current');
   });
@@ -4201,6 +4012,7 @@ function returnFromUpgrade() {
 }
 
 function bindGotoButtons() {
+  document.querySelectorAll('[data-close-month]').forEach(button => {button.onclick = async () => {await refreshLineSummary({month:button.dataset.closeMonth});await goTo('dashboardView');};});
   document.querySelectorAll('[data-retry-premium]').forEach(button=>{button.onclick=retryPremium;});
   document.querySelectorAll("[data-goto]").forEach((button) => {
     if (button.dataset.gotoBound === "true") return;
@@ -4248,7 +4060,7 @@ function bindEvents() {
   q("#refreshDashboardBtn")?.addEventListener("click", () => refreshLineSummary());
   document.querySelectorAll("[data-upgrade-back]").forEach((button) => button.addEventListener("click", returnFromUpgrade));
   document.querySelectorAll(".tab").forEach((tab) => {
-    tab.addEventListener("click", () => goTo(tab.dataset.view));
+    tab.addEventListener("click", () => {goTo(tab.dataset.view, tab.dataset.focusSection || "", tab.dataset.memberNav || "");scrollToWorkspaceSection(tab.dataset.focusSection);});
   });
   document.querySelectorAll("[data-scroll-target]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -4344,7 +4156,7 @@ function bindEvents() {
     state = normalizeState(structuredClone(sampleState));
     updateProfileInputs();
     syncQuizInputs();
-    renderMonthlyCashflows();
+
     renderHoldings();
     refreshReports();
     persist();
@@ -4357,8 +4169,6 @@ function bindEvents() {
     refreshReports();
     q("#holdingEditor .holding-row:last-child [data-field='ticker']")?.focus();
   });
-  q("#applyProfileToMonthsBtn").addEventListener("click", applyProfileToMonths);
-  q("#clearMonthsBtn").addEventListener("click", clearMonthlyCashflows);
   q("#simulationYears").addEventListener("change", (event) => {
     state.simulationYears = Number(event.target.value);
     refreshReports();
@@ -4376,7 +4186,17 @@ function bindEvents() {
     if(!premiumData)return showToast('請等完整報告載入後再匯出。');
     window.print();
   });
+  // Include disclosures in printed reports, then restore the reader's screen choices.
+  let printDetails=[];
+  window.addEventListener('beforeprint',()=>{
+    if(printDetails.length)return;
+    printDetails=[...document.querySelectorAll('#paidReport details')].map(node=>({node,open:node.open}));
+    printDetails.forEach(({node})=>node.open=true);
+  });
+  window.addEventListener('afterprint',()=>{printDetails.forEach(({node,open})=>node.open=open);printDetails=[];});
   q("#loadAdminBtn").addEventListener("click", loadAdminDashboard);
+  q('#manualAdminRefresh').addEventListener('click',()=>loadManualPaymentAdmin());
+  q('#manualAdminStatus').addEventListener('change',()=>loadManualPaymentAdmin());
   ["line-contact", "ig-contact", "form-contact", "consult-contact"].forEach((id) => {
     q(`#${id}`)?.addEventListener("click", () => trackEvent("cta_clicked", { target: id }));
   });
@@ -4438,7 +4258,7 @@ function renderPortfolioAnalysis() {
   const labels={idle:'尚未送出持有部位',changed:'持有部位已變更',running:'正在核對持有部位',finished:'本次來源核對已結束',partial:'部分來源尚無法核對',timeout:'本次等待已結束',failed:'暫時無法完成核對',empty:'請先輸入持有部位'};
   q('#portfolioProgressTitle').textContent=labels[runtime.status]||labels.idle;
   const pending=Object.values(runtime.data).filter(d=>d.reasonCode==='fund_data_pending_update');
-  q('#portfolioProgressMessage').textContent=runtime.message || (running ? `已處理 ${runtime.completed}／${runtime.total} 個標的（${runtime.total?Math.floor(runtime.completed/runtime.total*100):0}%），含待更新項目；沒有可沿用紀錄時，會先取得官方資料。完成數不代表資料完整通過率。` : pending.length ? `${pending.map(d=>d.ticker).join('、')}：基金資料待更新。${result.rows.length?'其餘已取得資料的部位已列出；整體重疊仍待確認。':'目前無法判定重疊，請待資料更新後再分析。'}` : result.status==='partial' ? '可查看已知股票曝險；資料日期與未拆解部位另列，尚非完整驗收。' : '填入部位後按下分析；只核對相關官方資料。');
+  q('#portfolioProgressMessage').textContent=runtime.message || (running ? `已處理 ${runtime.completed}／${runtime.total} 個標的（${runtime.total?Math.floor(runtime.completed/runtime.total*100):0}%），含待更新項目；沒有可沿用紀錄時，會先取得官方資料。完成數不代表資料完整通過率。` : pending.length ? '—' : result.status==='partial' ? '部分資料已取得，可展開資料說明。' : '填入部位後按下分析；只核對相關官方資料。');
   const progress=q('#portfolioProgressBar');progress.hidden=!running;progress.value=runtime.total ? runtime.completed/runtime.total*100 : 0;
   q('#analyzePortfolioBtn').disabled=running;
   q('#analyzePortfolioBtn').textContent=running?'正在核對…':'核對持有部位並分析重疊';
@@ -4448,11 +4268,11 @@ function renderPortfolioAnalysis() {
 function portfolioResultHtml(result) {
   const valid=result.rows.length>0, allPending=result.gaps.length>0&&result.gaps.every(g=>g.reason==='基金資料待更新');
   return `<section class="panel" aria-label="持有部位重疊分析結果">
-    <h3>${result.status==='complete'?'已核對的股票曝險':valid?'已知部分的股票曝險':allPending?'基金資料待更新':'尚無法判定重疊'}</h3>
-    <p>${escapeHtml(result.basis)}。${valid?`股票權重可計算部分占投入金額 ${pct(result.coveragePercent,2)}；這不是資料驗證通過率。`:'資料不足不能解讀為沒有重疊。'}</p>
-    ${valid?`<p>${result.repeated.length?`已辨識 ${result.repeated.length} 檔共同持股。`:'已知部分未辨識出共同持股；尚待確認的部分不在此結論內。'}</p>
+    <h3>${result.status==='complete'?'已核對的股票曝險':valid?'已知部分的股票曝險':'投資有多少重複？'}</h3>
+    <p>${escapeHtml(result.basis)}。${valid?`股票權重可計算部分占投入金額 ${pct(result.coveragePercent,2)}；這不是資料驗證通過率。`:'—'}</p>
+    ${valid?`<p>${result.repeated.length?`已辨識 ${result.repeated.length} 檔共同持股。`:'已知資料中的共同持股為 0 檔。'}</p>
     <div class="portfolio-result-table" tabindex="0" role="region" aria-label="股票曝險表，可水平捲動"><table><thead><tr><th>股票</th><th>名稱</th><th>加權金額</th><th>占投入比例</th><th>持有來源</th></tr></thead><tbody>${result.rows.slice(0,20).map(r=>`<tr><td>${escapeHtml(r.ticker)}</td><td>${escapeHtml(r.name)}</td><td>${formatMoney(r.amount)}</td><td>${pct(r.share,2)}</td><td>${r.sources.map(s=>escapeHtml(s.ticker)).join('、')}</td></tr>`).join('')}</tbody></table></div><p class="panel-note">畫面顯示前 20 筆；計算包含全部 ${result.rows.length} 筆已識別股票。</p>`:''}
-    ${result.gaps.length?`<div class="portfolio-warning"><strong>尚待確認</strong><ul>${result.gaps.map(g=>`<li>${escapeHtml(g.ticker)} ${escapeHtml(g.reason)}${g.amount===null?'':`（投入金額約 ${formatMoney(g.amount)}）`}</li>`).join('')}</ul></div>`:''}
+    ${result.gaps.length?`<details class="portfolio-warning"><summary>資料說明</summary><ul>${result.gaps.map(g=>`<li>${escapeHtml(g.ticker)} ${escapeHtml(g.reason)}${g.amount===null?'':`（投入金額約 ${formatMoney(g.amount)}）`}</li>`).join('')}</ul></details>`:''}
     <ul class="portfolio-source-list">${result.sources.map(s=>`<li><strong>${escapeHtml(s.ticker)}</strong>：實際持股基準日 ${escapeHtml(s.kind==='stock'?'個股不適用':s.holdingsDate||(s.valuationVerification?.status==='verified'?'未公開':'尚未獨立確認'))}${s.valuationVerification?.status==='verified'?`；官方估值日 ${escapeHtml(s.valuationVerification.date)}（已逐列核對 ${s.valuationVerification.matchedRows}／${s.valuationVerification.totalRows} 筆；不等於實際持股日）`:''}；收盤日 ${escapeHtml(s.priceDate||'未取得')}；淨值日 ${escapeHtml(s.navDate||'不適用或未取得')}。核對時間 ${escapeHtml(s.observedAt)}${s.reused?'（沿用 5 分鐘內同日核對紀錄）':''}。<a href="${escapeHtml(s.sourceUrl)}" target="_blank" rel="noopener noreferrer">官方來源</a>${s.otherGroups.flatMap(g=>g.items||[]).length?`<p>官方另列、未納入股票重疊的部位：${s.otherGroups.flatMap(g=>g.items||[]).map(r=>`${escapeHtml(r.code)} ${escapeHtml(r.name)}（官方權重 ${r.weight===null?'未提供':pct(r.weight,4)}）`).join('；')}。這些權重不代表已換算的底層股票曝險。</p>`:''}</li>`).join('')}</ul>
   </section>`;
 }
@@ -4501,7 +4321,7 @@ function demandStockExposure(holdings) {
   const result=window.CashflowPortfolioOverlap.calculate(holdings.map(h=>({ticker:h.ticker,amount:holdingAmount(h)})),portfolioRuntime.signature===portfolioSignature()?portfolioRuntime.data:{});
   const rows=result.rows.map(row=>{const stock=findStock(row.ticker);return {...row,sector:stockThemeGroup(stock?.industry),industry:industryDisplayName(stock?.industry)};});
   return {rows,bySector:rows.reduce((a,r)=>{a[r.sector]=(a[r.sector]||0)+r.amount;return a;},{}),
-    topStock:rows[0]||{ticker:'待確認',name:'待確認',amount:0,share:0,sources:[]},
+    topStock:rows[0]||{ticker:'—',name:'—',amount:0,share:0,sources:[]},
     repeatedStocks:rows.filter(row=>new Set(row.sources.map(s=>s.ticker)).size>1),
     unresolved:result.gaps.map(g=>({...g,name:'',amount:g.amount})),coverageRate:result.coveragePercent||0,status:result.status,result};
 }
@@ -4553,7 +4373,7 @@ async function init() {
   await refreshMemberAccess();
   await loadPaymentReadiness();
   const initialSection=new URLSearchParams(location.search).get('section')||'';
-  if (q(`#${activeView}`)) await goTo(activeView, /^[\w-]+$/.test(initialSection)?initialSection:'', activeMemberNav,{historyMode:'replace'});
+  if (q(`#${activeView}`)) await goTo(activeView, /^[\w-]+$/.test(initialSection)?initialSection:'', '',{historyMode:'replace'});
   document.body.dataset.appReady = "true";
   configureConsultationLinks();
   refreshReports();
@@ -4574,4 +4394,29 @@ async function loadMemberAdmin() {
       button.disabled=true;try{await apiRequest('/api/admin/members/'+button.dataset.memberId+'/access',{method:'PATCH',body:JSON.stringify({active:button.dataset.active==='true',reason})});await loadMemberAdmin();}catch(e){showToast(e.message);button.disabled=false;}});
     root.querySelectorAll('[data-audit-id]').forEach(button=>button.onclick=async()=>{try{const r=await apiRequest('/api/admin/members/'+button.dataset.auditId+'/access');q('#memberAudit').textContent=JSON.stringify(r.audit,null,2);}catch(e){showToast(e.message);}});
   }catch(e){root.textContent=e.message;}
+}
+
+async function loadManualPaymentAdmin(before='') {
+  const root=q('#manualAdminList'); if(!root)return;
+  try {
+    const status=q('#manualAdminStatus').value;
+    const result=await apiRequest('/api/admin/manual-payments?status='+encodeURIComponent(status)+'&before='+encodeURIComponent(before));
+    root.innerHTML=result.requests.map(r=>`<article class="panel"><h4>回報 ${escapeHtml(r.id)}</h4><p>會員：<strong>${escapeHtml(r.userId)}</strong></p><p>應付 NT$${r.amount}</p>
+      ${r.details?`<dl><dt>轉帳顯示名稱</dt><dd>${escapeHtml(r.details.payer)}</dd><dt>會員填寫的交易編號</dt><dd>${escapeHtml(r.details.reference)}</dd><dt>轉帳時間（台灣）</dt><dd>${escapeHtml(new Date(r.details.paidAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}))}</dd></dl>`:'<p>會員尚未送出轉帳資料。</p>'}
+      ${r.reviewNote?'<p>核款說明：'+escapeHtml(r.reviewNote)+'</p>':''}
+      ${r.status==='pending'?`<form class="manual-review-form" data-request="${r.id}"><label>實際收款紀錄的交易編號<input name="verifiedReference" maxlength="80" autocomplete="off" /></label><label>實收金額<input name="receivedAmount" type="number" min="0" step="1" /></label>
+      <label class="payment-confirm"><input name="verified" type="checkbox" />我已在 LINE Pay 核對收款人、交易編號及 NT$300 到款</label>
+      <label>核款說明（會員看得到）<textarea name="note" required maxlength="300"></textarea></label><button class="primary-button" type="submit" value="approve">確認到款並開通</button> <button class="secondary-button" type="submit" value="reject">未通過，請會員核對</button><p role="alert" data-review-error></p></form>`:''}
+      <button class="secondary-button" type="button" data-payment-audit="${r.id}">核款操作紀錄</button><pre data-payment-log></pre></article>`).join('')||'<p>此狀態沒有回報。</p>';
+    if(result.nextCursor){const button=document.createElement('button');button.className='secondary-button';button.type='button';button.textContent='下一頁';button.onclick=()=>loadManualPaymentAdmin(result.nextCursor);root.append(button);}
+    root.querySelectorAll('.manual-review-form').forEach(form=>form.onsubmit=async e=>{
+      e.preventDefault();const action=e.submitter.value, fields=form.elements;
+      const body={action,note:fields.note.value,verifiedReference:fields.verifiedReference.value,receivedAmount:Number(fields.receivedAmount.value),verified:fields.verified.checked};
+      if(action==='approve'&&(!body.verified||!body.verifiedReference.trim()||body.receivedAmount!==300)){form.querySelector('[data-review-error]').textContent='請核對實際到款、交易編號與 NT$300，再勾選確認。';return;}
+      form.querySelectorAll('button').forEach(b=>b.disabled=true);
+      try{await apiRequest('/api/admin/manual-payments/'+form.dataset.request,{method:'PATCH',body:JSON.stringify(body)});await loadManualPaymentAdmin(before);await loadMemberAdmin();}
+      catch(error){form.querySelector('[data-review-error]').textContent=error.message;form.querySelectorAll('button').forEach(b=>b.disabled=false);}
+    });
+    root.querySelectorAll('[data-payment-audit]').forEach(button=>button.onclick=async()=>{const target=button.parentElement.querySelector('[data-payment-log]');try{const result=await apiRequest('/api/admin/manual-payments/'+button.dataset.paymentAudit+'/audit');target.textContent=result.audit.map(a=>new Date(a.createdAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})+' '+a.action+' ('+a.actorId+')').join('\n');}catch(e){target.textContent=e.message;}});
+  } catch(e){root.textContent=e.message;}
 }

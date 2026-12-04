@@ -4,7 +4,7 @@ const path = require("path");
 const backendApiBase = String(process.env.BACKEND_API_BASE || "").trim().replace(/\/$/, "");
 const consultationIgUrl = String(process.env.CONSULTATION_IG_URL || "https://www.instagram.com/chendino080077/").trim();
 const consultationLineUrl = String(process.env.CONSULTATION_LINE_URL || "").trim();
-const fullReportPriceTwd = Math.max(1, Math.round(Number(process.env.FULL_REPORT_PRICE_TWD || 499)));
+const fullReportPriceTwd = 300;
 const consultationDepositTwd = Math.max(1, Math.round(Number(process.env.CONSULTATION_DEPOSIT_TWD || 200)));
 const consultationFeeTwd = Math.max(1, Math.round(Number(process.env.CONSULTATION_FEE_TWD || 1500)));
 
