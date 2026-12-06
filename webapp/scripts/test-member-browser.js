@@ -45,7 +45,11 @@ module.exports=async function browserCheck({base,sessions,aliceId,store,adminId,
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await assertReachableNavigation();await shot('admin-mobile');
   await open(1,390,844);await until('memberAccess.fullReport && premiumData !== null');await assertReachableNavigation();
   await value('document.querySelector(\'.member-bottom-nav [data-member-nav="report"]\').click()');await until('document.querySelector("#freeReportView").classList.contains("is-active")');
-  await value('document.querySelector(\'#freeReport [data-goto="paidReportView"]\').click()');await until('document.querySelector("#paidReportView").classList.contains("is-active") && document.querySelector("#paidReport").textContent.includes("配息壓力測試")');checks++;
+  await value('document.querySelector(\'#freeReport [data-goto="paidReportView"]\').click()');await until('document.querySelector("#paidReportView").classList.contains("is-active")');
+  assert.ok(!(await value('document.querySelector("#paidReport").textContent')).includes('配息壓力測試'),'empty ledger must not use annual profile estimates for stress calculations');checks++;
+  store.addLineLedgerEntryForUser({userId:aliceId,type:'income',amount:50000,category:'本薪',occurredAt:new Date().toISOString()});
+  await value('refreshLineSummary()');
+  await until('premiumData !== null && document.querySelector("#paidReport").textContent.includes("配息壓力測試")');checks++;
   const size=await value('({scroll:document.documentElement.scrollWidth,width:document.documentElement.clientWidth})');assert.ok(size.scroll<=size.width+1,JSON.stringify(size));checks++;await shot('paid-mobile');
   await value('Array.from(document.querySelectorAll("#paidReport h3")).find(e=>e.textContent==="配息壓力測試").scrollIntoView({block:"start"})');await shot('paid-stress-mobile');
   store.setMemberAccess(adminId,aliceId,false,'瀏覽器測試撤銷');await value('refreshMemberAccess()');await until('!memberAccess.fullReport && premiumData === null');assert.ok(!(await value('document.querySelector("#paidReport").textContent')).includes('下修 30%'));checks++;
