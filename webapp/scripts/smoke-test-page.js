@@ -590,6 +590,7 @@ async function main() {
       })()`
     });
     await wait(350);
+    await send(ws, "Runtime.evaluate", {expression: `document.querySelector('#dashboardRecentEntries > details > summary').click()`});
     const dashboard = await evalValue(ws, `(() => ({
       activeView: document.querySelector(".view.is-active")?.id,
       period: document.querySelector("#dashboardPeriod")?.textContent || "",
@@ -725,8 +726,8 @@ async function main() {
     await wait(750);
     const upgradeReturn = await evalValue(ws, `(() => ({
       activeView: document.querySelector(".view.is-active")?.id,
-      activeWorkspaceTabs: document.querySelectorAll('#inputView .workspace-tab.is-active').length,
-      activeWorkspaceLabel: document.querySelector('#inputView .workspace-tab.is-active')?.textContent?.trim() || ""
+      activeWorkspaceTabs: document.querySelectorAll('#freeReport .workspace-tab.is-active').length,
+      activeWorkspaceLabel: document.querySelector('#freeReport .workspace-tab.is-active')?.textContent?.trim() || ""
     }))()`);
 
     await send(ws, "Runtime.evaluate", { expression: `document.body.dataset.appReady = "reloading"` });
@@ -998,10 +999,10 @@ async function main() {
           "請選擇目前優先改善的財務目標",
           "確認資料保存並產生健檢報告"
         ].join("|"))] ,
-        ["landing.memberTitles.join(\"|\") === [\n          \"把這個月，看得更清楚。\",\n          \"我的資料與投資\",\n          \"現金流健檢報告\",\n          \"專業分析方案\",\n          \"完整財務分析報告\",\n          \"資產成長模擬\",\n          \"現金流與配息月曆\"\n        ].join(\"|\")", Boolean(landing.memberTitles.join("|") === [
-          "把這個月，看得更清楚。",
+        ["landing.memberTitles.join(\"|\") === [\n          \"本月總覽\",\n          \"我的資料與投資\",\n          \"我的報告\",\n          \"專業分析方案\",\n          \"完整財務分析報告\",\n          \"資產成長模擬\",\n          \"現金流與配息月曆\"\n        ].join(\"|\")", Boolean(landing.memberTitles.join("|") === [
+          "本月總覽",
           "我的資料與投資",
-          "現金流健檢報告",
+          "我的報告",
           "專業分析方案",
           "完整財務分析報告",
           "資產成長模擬",
