@@ -80,6 +80,7 @@ function paymentReadiness() {
   const linePay = linePayReadiness();
   const catalog = productCatalog();
   return {
+    manualTransfer: { ...require('./manual-payments').manualPaymentProduct, available: true, automaticActivation: false },
     provider: "linepay",
     configured: linePay.configured,
     environment: linePay.environment,
@@ -90,7 +91,7 @@ function paymentReadiness() {
     consultationIgConfigured: Boolean(process.env.CONSULTATION_IG_URL || "https://www.instagram.com/chendino080077/"),
     consultationLineConfigured: Boolean(process.env.CONSULTATION_LINE_URL),
     prices: {
-      fullReport: catalog.full_report.amount,
+      fullReport: require('./manual-payments').manualPaymentProduct.amount,
       consultationDeposit: catalog.consultation_deposit.amount,
       consultationFee: Math.max(1, Math.round(Number(process.env.CONSULTATION_FEE_TWD || 1500)))
     }
@@ -104,6 +105,7 @@ const types = {
   ".json": "application/json; charset=utf-8",
   ".webmanifest": "application/manifest+json; charset=utf-8",
   ".svg": "image/svg+xml; charset=utf-8"
+  ,".jpg": "image/jpeg"
 };
 
 function sendJson(res, status, payload) {
@@ -546,7 +548,7 @@ async function handleRequest(req, res) {
   }
   if(urlPath==='/api/report-example' && req.method==='GET') {
     const profile={monthlyIncome:50000,fixedExpense:25000,insuranceExpense:2000,loanExpense:3000,monthlyInvestment:5000,cashSavings:120000,age:35,retirementMonthlyNeed:30000};
-    return sendJson(res,200,{ok:true,label:'虛構範例，非你的報告、非即時市場資料',report:require('./member-report').calculate({profile,holdings:[{ticker:'DEMO',amount:100000,dividendYield:4,type:'範例'}],monthlyCashflows:{1:profile},simulationYears:20},{})});
+    return sendJson(res,200,{ok:true,label:'虛構範例，非你的報告、非即時市場資料',report:require('./member-report').calculate({profile,holdings:[{ticker:'DEMO',amount:100000,dividendYield:4,type:'範例'}],cashflowMonth:'2026-11',monthlySummaries:{'2026-11':{hasData:true,income:50000,investmentIncome:0,expense:30000,investment:5000,remaining:15000,counts:{income:1,expense:1,investment:1}}},simulationYears:20},{})});
   }
   // Reject before reading bodies or dispatching legacy access-code paths.
   const personal = /^\/api\/(reports(?:\/|$)|users\/me(?:\/|$)|ledger(?:\/|$)|financial-settings$|profile$|holdings$|line\/(bindings|summary)$|payments\/checkout$)/.test(urlPath);
@@ -557,6 +559,31 @@ async function handleRequest(req, res) {
   } catch(e) {return sendJson(res,e.statusCode||403,{ok:false,error:publicStoreError(e)});}
   if(urlPath==='/api/users/me/access' && req.method==='GET') {
     const m=memberSession(req,{required:true});return sendJson(res,200,{ok:true,access:getCustomerStore().memberAccess(m.user.id)});
+  }
+  if(urlPath==='/api/users/me/manual-payment') {
+    try { const m=memberSession(req,{required:true});
+      if(req.method==='GET') return sendJson(res,200,{ok:true,...getCustomerStore().manualPaymentState(m.user.id)});
+      if(req.method==='POST') return sendJson(res,201,{ok:true,request:getCustomerStore().createManualPayment(m.user.id)});
+      return sendJson(res,405,{ok:false,error:'不支援的操作'});
+    }catch(e){return sendJson(res,e.statusCode||400,{ok:false,error:publicStoreError(e)});}
+  }
+  const manualSubmit=urlPath.match(/^\/api\/users\/me\/manual-payment\/(MP[A-F0-9]{24})\/submit$/);
+  if(manualSubmit && req.method==='POST') {
+    try{const m=memberSession(req,{required:true}),body=await readJson(req,3000);
+      return sendJson(res,200,{ok:true,request:getCustomerStore().submitManualPayment(m.user.id,manualSubmit[1],body)});
+    }catch(e){return sendJson(res,e.statusCode||400,{ok:false,error:publicStoreError(e)});}
+  }
+  if(urlPath==='/api/admin/manual-payments' && req.method==='GET') {
+    try{const m=memberSession(req,{required:true});return sendJson(res,200,{ok:true,...getCustomerStore().listManualPayments(m.user.id,url.searchParams.get('status')||'pending',url.searchParams.get('before')||'')});}
+    catch(e){return sendJson(res,e.statusCode||400,{ok:false,error:publicStoreError(e)});}
+  }
+  const manualReview=urlPath.match(/^\/api\/admin\/manual-payments\/(MP[A-F0-9]{24})(\/audit)?$/);
+  if(manualReview) {
+    try{const m=memberSession(req,{required:true});
+      if(manualReview[2] && req.method==='GET')return sendJson(res,200,{ok:true,audit:getCustomerStore().manualPaymentAudit(m.user.id,manualReview[1])});
+      if(!manualReview[2] && req.method==='PATCH'){const body=await readJson(req,3000);return sendJson(res,200,{ok:true,request:getCustomerStore().reviewManualPayment(m.user.id,manualReview[1],body)});}
+      return sendJson(res,405,{ok:false,error:'不支援的操作'});
+    }catch(e){return sendJson(res,e.statusCode||400,{ok:false,error:publicStoreError(e)});}
   }
   if(urlPath==='/api/reports/claim' && req.method==='POST') {
     try {const m=memberSession(req,{required:true}), b=await readJson(req,3000);
@@ -574,7 +601,10 @@ async function handleRequest(req, res) {
     } catch(e){return sendJson(res,e.statusCode||400,{ok:false,error:publicStoreError(e)});}
   }
   if(urlPath==='/api/reports/full' && req.method==='POST') {
-    try {requireFullReport(req);const b=await readJson(req,100000);
+    try {const member=requireFullReport(req);const b=await readJson(req,100000);
+      const summary=getCustomerStore().lineCashflowForUser(member.user.id,b.cashflowMonth);
+      b.cashflowMonth=summary.month;
+      b.monthlySummaries=summary.monthlySummaries;
       const result=require('./member-report').calculate(b,marketSnapshot.current().db);
       return sendJson(res,200,{ok:true,report:result});
     }catch(e){return sendJson(res,e.statusCode||400,{ok:false,error:publicStoreError(e)});}

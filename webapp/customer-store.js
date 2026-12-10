@@ -870,6 +870,30 @@ function createStore() {
     });
   }
 
+  function ledgerMonthSummary(lineUserHash, monthKey) {
+    const range = taipeiMonthRange(monthKey);
+    const totals = db.prepare(`
+      SELECT entry_type AS type, SUM(amount) AS total, COUNT(*) AS count
+      FROM line_ledger_entries
+      WHERE line_user_hash = ? AND occurred_at >= ? AND occurred_at < ?
+      GROUP BY entry_type
+    `).all(lineUserHash, range.start, range.end);
+    const summary = {
+      month: range.monthKey, source: "ledger", hasData: totals.length > 0,
+      income: null, expense: null, investment: null, investmentIncome: null, remaining: null,
+      counts: { income: 0, expense: 0, investment: 0, investment_income: 0 }
+    };
+    if (!summary.hasData) return summary;
+    summary.income = summary.expense = summary.investment = summary.investmentIncome = 0;
+    for (const row of totals) {
+      const field = row.type === "investment_income" ? "investmentIncome" : row.type;
+      summary[field] = Number(row.total);
+      summary.counts[row.type] = Number(row.count);
+    }
+    summary.remaining = summary.income + summary.investmentIncome - summary.expense - summary.investment;
+    return summary;
+  }
+
   function lineSummaryByHash(lineUserHash, monthKey = taipeiMonthKey()) {
     const range = taipeiMonthRange(monthKey);
     const rows = db.prepare(`
@@ -943,6 +967,16 @@ function createStore() {
     summary.holdings = summary.etfPositions.map((position) => ({ ticker: position.ticker, amount: position.amount }));
     summary.recentEntries = lineEntriesByHash(lineUserHash, range.monthKey, 8);
     summary.remaining = summary.income + summary.investmentIncome - summary.expense - summary.investment;
+    summary.source = "ledger";
+    summary.hasData = Object.values(summary.counts).some((count) => count > 0);
+    const year = Number(range.monthKey.slice(0, 4));
+    summary.monthlySummaries = Object.fromEntries(Array.from({ length: 12 }, (_, index) => {
+      const key = `${year}-${String(index + 1).padStart(2, "0")}`;
+      return [key, ledgerMonthSummary(lineUserHash, key)];
+    }));
+    const month = Number(range.monthKey.slice(5, 7));
+    const previousKey = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
+    summary.previousMonthSummary = ledgerMonthSummary(lineUserHash, previousKey);
     return summary;
   }
 
@@ -1405,9 +1439,7 @@ function createStore() {
       const settings = decrypt(saved.payload_cipher);
       for (const field of ["monthlyIncome", "fixedExpense", "insuranceExpense", "loanExpense"]) {
         if (!Object.prototype.hasOwnProperty.call(profile, field)) continue;
-        const previous = settings.profile[field];
         settings.profile[field] = merged[field];
-        for (const month of Object.values(settings.monthlyCashflows)) if (month[field] === previous) month[field] = merged[field];
       }
       db.prepare("UPDATE line_financial_settings SET payload_cipher = ?, updated_at = ? WHERE line_user_hash = ?").run(encrypt(settings), now, lineUserHash);
     }
@@ -1567,7 +1599,10 @@ function createStore() {
     const noteCipher = patch.note === undefined
       ? row.note_cipher
       : (patch.note ? encrypt({ value: String(patch.note).slice(0, 300) }) : null);
-    const now = new Date().toISOString();
+    // updated_at is also the version shown by a pending LINE delete confirmation.
+    // Two edits in the same millisecond must not share that version.
+    const previousUpdate = Date.parse(row.updated_at || row.created_at);
+    const now = new Date(Math.max(Date.now(), Number.isFinite(previousUpdate) ? previousUpdate + 1 : 0)).toISOString();
     if (row.entry_type === "investment" && row.ticker) adjustLineHolding(lineUserHash, row.ticker, -Number(row.amount), now);
     if (type === "investment" && ticker) adjustLineHolding(lineUserHash, ticker, amount, now);
     db.prepare(`
@@ -1862,7 +1897,10 @@ function createStore() {
 
   function saveFinancialSettings({ userId, reportId, accessCode, settings }) {
     const hash = userId ? memberLineUserHash(userId) : boundLineUserHash(reportId, accessCode);
-    if (!settings || !settings.profile || !settings.monthlyCashflows || !Array.isArray(settings.holdings) || settings.holdings.length > 100) throw new Error("財務設定格式不正確");
+    if (!settings || !settings.profile || !Array.isArray(settings.holdings) || settings.holdings.length > 100) throw new Error("財務設定格式不正確");
+    const saved = db.prepare("SELECT payload_cipher FROM line_financial_settings WHERE line_user_hash = ?").get(hash);
+    const previousSettings = saved ? decrypt(saved.payload_cipher) : {};
+    const savedMonths = settings.monthlyCashflows ?? previousSettings.monthlyCashflows ?? {};
     const numeric = (value) => {
       if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1000000000) throw new Error("財務設定金額不正確");
       return value;
@@ -1872,7 +1910,7 @@ function createStore() {
     const monthlyCashflows = {};
     for (let month = 1; month <= 12; month++) {
       monthlyCashflows[month] = Object.fromEntries(["monthlyIncome", "fixedExpense", "insuranceExpense", "loanExpense", "monthlyInvestment"].map((field) => {
-        const value = settings.monthlyCashflows[month]?.[field];
+        const value = savedMonths[month]?.[field];
         return [field, value === "" || value == null ? "" : numeric(value)];
       }));
     }
@@ -2265,6 +2303,7 @@ function createStore() {
   }
 
   return {
+    ...require('./manual-payments').createManualPayments({db,encrypt,decrypt,memberAccess,assertMemberAdmin}),
     memberAccess, assertMemberAdmin, bootstrapAdmin, listMembers, setMemberAccess, memberAudit, claimLegacyReport,
     addEvent,
     saveFinancialSettings,

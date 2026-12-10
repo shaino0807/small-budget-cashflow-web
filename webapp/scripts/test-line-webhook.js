@@ -76,6 +76,17 @@ function lineEventBody(message, id = `event-${message.id}`, userId = "Uvoice") {
   });
 }
 
+// These command/consent cases include yesterday and the day before yesterday.
+// Sum both fixture months instead of assuming all fixtures belong to this month.
+// Exact month placement is independently covered by test-line-media-months.js.
+function fixtureLedgerTotals(store, userId) {
+  const month = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei', year:'numeric', month:'2-digit'}).format(new Date());
+  const previous = new Date(month + '-01T00:00:00Z');
+  previous.setUTCMonth(previous.getUTCMonth() - 1);
+  const rows = [store.lineLedgerSummary(userId, month), store.lineLedgerSummary(userId, previous.toISOString().slice(0, 7))];
+  return Object.fromEntries(['income', 'expense', 'investment', 'investmentIncome'].map(key => [key, rows.reduce((sum, row) => sum + row[key], 0)]));
+}
+
 async function testTargetedDeleteWebhook(store) {
   const userId = "Udelete";
   const now = Date.now();
@@ -102,7 +113,7 @@ async function testTargetedDeleteWebhook(store) {
   add("delete-breakfast-65", "早餐", 65, 4);
   add("delete-dinner-200", "晚餐", 200, 26);
   add("delete-dinner-100", "晚餐", 100, 50);
-  const initialExpense = store.lineLedgerSummary(userId).expense;
+  const initialExpense = fixtureLedgerTotals(store, userId).expense;
   if (initialExpense !== 665) throw new Error(`Targeted delete fixture total was incorrect: ${initialExpense}`);
 
   const noMatch = await send("delete-none", "刪除宵夜");
@@ -111,7 +122,7 @@ async function testTargetedDeleteWebhook(store) {
     || noMatch.replies[0]?.candidateCount !== 0
     || noMatch.replies[0]?.pending
     || store.linePendingInput(userId) !== null
-    || store.lineLedgerSummary(userId).expense !== initialExpense
+    || fixtureLedgerTotals(store, userId).expense !== initialExpense
   ) {
     throw new Error(`No-match targeted delete was not fail-closed: ${JSON.stringify(noMatch)}`);
   }
@@ -122,16 +133,16 @@ async function testTargetedDeleteWebhook(store) {
     || single.replies[0]?.candidateCount !== 1
     || !single.replies[0]?.pending
     || store.linePendingInput(userId)?.type !== "delete_confirmation"
-    || store.lineLedgerSummary(userId).expense !== initialExpense
+    || fixtureLedgerTotals(store, userId).expense !== initialExpense
   ) {
     throw new Error(`Single targeted delete skipped confirmation: ${JSON.stringify(single)}`);
   }
   const canceled = await send("delete-single-cancel", "取消");
-  if (canceled.replies[0]?.canceled !== "pending" || store.lineLedgerSummary(userId).expense !== initialExpense) {
+  if (canceled.replies[0]?.canceled !== "pending" || fixtureLedgerTotals(store, userId).expense !== initialExpense) {
     throw new Error(`Canceled targeted delete changed the ledger: ${JSON.stringify(canceled)}`);
   }
   const expiredConfirmation = await send("delete-confirm-without-pending", "確認刪除此筆");
-  if (expiredConfirmation.replies[0]?.ledgerCount !== 0 || store.lineLedgerSummary(userId).expense !== initialExpense) {
+  if (expiredConfirmation.replies[0]?.ledgerCount !== 0 || fixtureLedgerTotals(store, userId).expense !== initialExpense) {
     throw new Error(`Missing targeted delete pending state deleted an entry: ${JSON.stringify(expiredConfirmation)}`);
   }
 
@@ -141,7 +152,7 @@ async function testTargetedDeleteWebhook(store) {
     multiple.replies[0]?.candidateCount !== 3
     || multiplePending?.type !== "delete_candidates"
     || multiplePending.payload?.candidates?.map((entry) => entry.amount).join(",") !== "300,200,100"
-    || store.lineLedgerSummary(userId).expense !== initialExpense
+    || fixtureLedgerTotals(store, userId).expense !== initialExpense
   ) {
     throw new Error(`Multiple targeted delete candidates were unsafe: ${JSON.stringify({ multiple, multiplePending })}`);
   }
@@ -149,7 +160,7 @@ async function testTargetedDeleteWebhook(store) {
   if (
     invalidSelection.replies[0]?.candidateCount !== 3
     || store.linePendingInput(userId)?.type !== "delete_candidates"
-    || store.lineLedgerSummary(userId).expense !== initialExpense
+    || fixtureLedgerTotals(store, userId).expense !== initialExpense
   ) {
     throw new Error(`Invalid targeted delete selection changed state unsafely: ${JSON.stringify(invalidSelection)}`);
   }
@@ -158,7 +169,7 @@ async function testTargetedDeleteWebhook(store) {
     selected.replies[0]?.candidateCount !== 1
     || store.linePendingInput(userId)?.type !== "delete_confirmation"
     || store.linePendingInput(userId)?.payload?.candidates?.[0]?.amount !== 200
-    || store.lineLedgerSummary(userId).expense !== initialExpense
+    || fixtureLedgerTotals(store, userId).expense !== initialExpense
   ) {
     throw new Error(`Targeted delete selection did not require final confirmation: ${JSON.stringify(selected)}`);
   }
@@ -167,13 +178,13 @@ async function testTargetedDeleteWebhook(store) {
     confirmed.replies[0]?.command !== "confirm_delete_selected"
     || confirmed.replies[0]?.ledgerCount !== 1
     || confirmed.replies[0]?.ledgerType !== "expense"
-    || store.lineLedgerSummary(userId).expense !== 465
+    || fixtureLedgerTotals(store, userId).expense !== 465
     || store.linePendingInput(userId) !== null
   ) {
     throw new Error(`Targeted delete removed the wrong entry: ${JSON.stringify(confirmed)}`);
   }
   const repeatedConfirmation = await send("delete-confirm-second", "確認刪除此筆");
-  if (repeatedConfirmation.replies[0]?.ledgerCount !== 0 || store.lineLedgerSummary(userId).expense !== 465) {
+  if (repeatedConfirmation.replies[0]?.ledgerCount !== 0 || fixtureLedgerTotals(store, userId).expense !== 465) {
     throw new Error(`Repeated targeted delete confirmation removed another entry: ${JSON.stringify(repeatedConfirmation)}`);
   }
 
@@ -189,7 +200,7 @@ async function testTargetedDeleteWebhook(store) {
   const staleConfirmation = await send("delete-stale-confirm", "確認刪除此筆");
   if (
     staleConfirmation.replies[0]?.ledgerCount !== 0
-    || store.lineLedgerSummary(userId).expense !== 498
+    || fixtureLedgerTotals(store, userId).expense !== 498
     || store.linePendingInput(userId) !== null
   ) {
     throw new Error(`Stale targeted delete candidate was not rejected: ${JSON.stringify(staleConfirmation)}`);
@@ -200,19 +211,19 @@ async function testTargetedDeleteWebhook(store) {
     todayDinner.replies[0]?.candidateCount !== 1
     || store.linePendingInput(userId)?.type !== "delete_confirmation"
     || store.linePendingInput(userId)?.payload?.candidates?.[0]?.amount !== 333
-    || store.lineLedgerSummary(userId).expense !== 498
+    || fixtureLedgerTotals(store, userId).expense !== 498
   ) {
     throw new Error(`Positive date-scoped targeted delete was unsafe: ${JSON.stringify(todayDinner)}`);
   }
   await send("delete-today-dinner-cancel", "取消");
   const todayNoMatch = await send("delete-today-none", "取消今天的午餐");
-  if (todayNoMatch.replies[0]?.candidateCount !== 0 || store.lineLedgerSummary(userId).expense !== 498) {
+  if (todayNoMatch.replies[0]?.candidateCount !== 0 || fixtureLedgerTotals(store, userId).expense !== 498) {
     throw new Error(`Date-scoped targeted delete was not fail-closed: ${JSON.stringify(todayNoMatch)}`);
   }
   const deleteBreakfast = await send("delete-breakfast-final", "刪除早餐");
   if (deleteBreakfast.replies[0]?.candidateCount !== 1) throw new Error(`Single targeted delete candidate disappeared: ${JSON.stringify(deleteBreakfast)}`);
   const confirmBreakfast = await send("delete-breakfast-confirm", "確認刪除此筆");
-  if (confirmBreakfast.replies[0]?.ledgerCount !== 1 || store.lineLedgerSummary(userId).expense !== 433) {
+  if (confirmBreakfast.replies[0]?.ledgerCount !== 1 || fixtureLedgerTotals(store, userId).expense !== 433) {
     throw new Error(`Single targeted delete confirmation failed: ${JSON.stringify(confirmBreakfast)}`);
   }
 
@@ -320,7 +331,7 @@ async function testVoiceWebhook() {
       blockedWithoutConsent.replies[0]?.voiceStatus !== "pilot_not_enabled"
       || lineDownloadCalls !== 0
       || store.linePendingInput("Uvoice") !== null
-      || store.lineLedgerSummary("Uvoice").expense !== 0
+      || fixtureLedgerTotals(store, "Uvoice").expense !== 0
     ) {
       throw new Error(`Voice pilot gate did not block pre-consent audio: ${JSON.stringify(blockedWithoutConsent)}`);
     }
@@ -337,7 +348,7 @@ async function testVoiceWebhook() {
       prepared.replies[0]?.parsedIntent !== "voice_confirmation"
       || prepared.replies[0]?.voiceStatus !== "awaiting_confirmation"
       || !prepared.replies[0]?.pending
-      || store.lineLedgerSummary("Uvoice").expense !== 0
+      || fixtureLedgerTotals(store, "Uvoice").expense !== 0
     ) {
       throw new Error(`Voice entry was not held for confirmation: ${JSON.stringify(prepared)}`);
     }
@@ -351,7 +362,7 @@ async function testVoiceWebhook() {
     }
 
     const confirmed = await handleLineWebhook(lineEventBody({ id: "confirm-1", type: "text", text: "確認語音記帳" }), { store });
-    const confirmedSummary = store.lineLedgerSummary("Uvoice");
+    const confirmedSummary = fixtureLedgerTotals(store, "Uvoice");
     if (
       confirmed.replies[0]?.command !== "confirm_current"
       || confirmed.replies[0]?.ledgerType !== "expense"
@@ -366,7 +377,7 @@ async function testVoiceWebhook() {
       throw new Error(`Confirmed voice webhook was transcribed again: ${JSON.stringify(deliveredAfterConfirm)}`);
     }
     await handleLineWebhook(lineEventBody({ id: "confirm-1", type: "text", text: "確認語音記帳" }), { store });
-    if (store.lineLedgerSummary("Uvoice").expense !== 350) throw new Error("Repeated confirmation duplicated the voice ledger entry");
+    if (fixtureLedgerTotals(store, "Uvoice").expense !== 350) throw new Error("Repeated confirmation duplicated the voice ledger entry");
 
     process.env.LINE_VOICE_PILOT_MODE = "0";
 
@@ -406,7 +417,7 @@ async function testVoiceWebhook() {
       throw new Error(`Direct voice after persistent consent was not accepted: ${JSON.stringify(directAfterConsent)}`);
     }
     const canceled = await handleLineWebhook(lineEventBody({ id: "cancel-voice-2", type: "text", text: "取消" }), { store });
-    if (canceled.replies[0]?.command !== "cancel_current" || store.lineLedgerSummary("Uvoice").expense !== 350) {
+    if (canceled.replies[0]?.command !== "cancel_current" || fixtureLedgerTotals(store, "Uvoice").expense !== 350) {
       throw new Error(`Canceled voice entry changed the ledger: ${JSON.stringify(canceled)}`);
     }
 
@@ -418,7 +429,7 @@ async function testVoiceWebhook() {
       || tickerAmountPending?.payload?.entry?.type !== "investment"
       || tickerAmountPending.payload.entry.ticker !== "0050"
       || tickerAmountPending.payload.entry.amount !== 10000
-      || store.lineLedgerSummary("Uvoice").investment !== 0
+      || fixtureLedgerTotals(store, "Uvoice").investment !== 0
     ) {
       throw new Error(`Voice ticker and Chinese amount boundary was unsafe: ${JSON.stringify({ tickerAmount, tickerAmountPending })}`);
     }
@@ -474,27 +485,27 @@ async function testVoiceWebhook() {
     transcriptText = "今天停車花一百八，晚餐花一百八";
     const batchVoice = await handleLineWebhook(lineEventBody({ ...voiceMessage, id: "voice-two-expenses" }), { store });
     const batchPending = store.linePendingInput("Uvoice");
-    if (!batchVoice.replies[0]?.pending || batchPending?.payload?.entries?.length !== 2 || batchPending.payload.entries.reduce((sum, entry) => sum + entry.amount, 0) !== 360 || store.lineLedgerSummary("Uvoice").expense !== 350) throw new Error("Two voice expenses must wait as one complete draft");
+    if (!batchVoice.replies[0]?.pending || batchPending?.payload?.entries?.length !== 2 || batchPending.payload.entries.reduce((sum, entry) => sum + entry.amount, 0) !== 360 || fixtureLedgerTotals(store, "Uvoice").expense !== 350) throw new Error("Two voice expenses must wait as one complete draft");
     const callsBeforeBatchReplay = lineDownloadCalls;
     await handleLineWebhook(lineEventBody({ ...voiceMessage, id: "voice-two-expenses" }), { store });
     if (lineDownloadCalls !== callsBeforeBatchReplay) throw new Error("Voice batch replay called transcription twice");
     process.env.LINE_VOICE_TRANSCRIPTION_ENABLED = "0";
     await handleLineWebhook(lineEventBody({ id: "voice-batch-disabled-confirm", type: "text", text: "確認語音記帳" }), { store });
-    if (store.lineLedgerSummary("Uvoice").expense !== 350) throw new Error("Disabled voice batch was committed");
+    if (fixtureLedgerTotals(store, "Uvoice").expense !== 350) throw new Error("Disabled voice batch was committed");
     process.env.LINE_VOICE_TRANSCRIPTION_ENABLED = "1";
     await handleLineWebhook(lineEventBody({ id: "voice-batch-confirm", type: "text", text: "確認語音記帳" }), { store });
-    if (store.lineLedgerSummary("Uvoice").expense !== 710) throw new Error("Voice batch did not commit both equal-amount, different-purpose expenses");
+    if (fixtureLedgerTotals(store, "Uvoice").expense !== 710) throw new Error("Voice batch did not commit both equal-amount, different-purpose expenses");
     await handleLineWebhook(lineEventBody({ id: "voice-batch-undo", type: "text", text: "按錯" }), { store });
-    if (store.lineLedgerSummary("Uvoice").expense !== 350) throw new Error("Voice batch undo did not remove both expenses");
+    if (fixtureLedgerTotals(store, "Uvoice").expense !== 350) throw new Error("Voice batch undo did not remove both expenses");
     store.startLinePendingInput({ lineUserId: "Uvoice", type: "voice_confirmation", label: "atomic test", sourceMessageId: "atomic-draft", payload: { ...batchPending.payload, sourceMessageId: "atomic-batch", entries: [batchPending.payload.entries[0], { ...batchPending.payload.entries[1], amount: 0 }] } });
     let atomicRejected = false;
     try { store.confirmLineVoiceBatch("Uvoice"); } catch { atomicRejected = true; }
-    if (!atomicRejected || store.lineLedgerSummary("Uvoice").expense !== 350) throw new Error("Invalid second voice row did not roll back the first row");
+    if (!atomicRejected || fixtureLedgerTotals(store, "Uvoice").expense !== 350) throw new Error("Invalid second voice row did not roll back the first row");
     store.clearLinePendingInput({ lineUserId: "Uvoice" });
 
     transcriptionStatus = 500;
     const failed = await handleLineWebhook(lineEventBody({ ...voiceMessage, id: "voice-failed" }), { store });
-    if (failed.replies[0]?.voiceStatus !== "transcription_failed" || store.lineLedgerSummary("Uvoice").expense !== 350) {
+    if (failed.replies[0]?.voiceStatus !== "transcription_failed" || fixtureLedgerTotals(store, "Uvoice").expense !== 350) {
       throw new Error(`Transcription failure wrote a ledger entry: ${JSON.stringify(failed)}`);
     }
 

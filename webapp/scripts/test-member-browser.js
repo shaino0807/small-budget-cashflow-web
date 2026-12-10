@@ -12,8 +12,8 @@ module.exports=async function browserCheck({base,sessions,aliceId,store,adminId,
  const evidence=path.resolve(__dirname,'../../../../.agent-system/evidence/member-access-20261024');fs.mkdirSync(evidence,{recursive:true});
  async function shot(name){const r=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});fs.writeFileSync(path.join(evidence,name+'.png'),Buffer.from(r.data,'base64'));}
  async function assertReachableNavigation(){
-  const buttons=await value(`Array.from(document.querySelectorAll('#memberNavigation button')).filter(e=>!e.hidden).map(e=>{const r=e.getBoundingClientRect();return {text:e.textContent,visible:r.width>0&&r.height>=44&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};})`);
-  assert.ok(buttons.length>=3&&buttons.every(b=>b.visible&&b.hit),JSON.stringify(buttons));checks++;
+  const buttons=await value(`Array.from(document.querySelectorAll(innerWidth<=640?'.member-bottom-nav button, #memberNavigation .admin-tab':'#memberNavigation button')).filter(e=>!e.hidden).map(e=>{const r=e.getBoundingClientRect();return {key:e.dataset.memberNav||'admin',text:e.textContent,visible:r.width>0&&r.height>=44&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight,hit:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};})`);
+  assert.ok(['overview','ledger','invest','report'].every(key=>buttons.some(b=>b.key===key))&&buttons.every(b=>b.visible&&b.hit),JSON.stringify(buttons));checks++;
  }
  async function open(index,width=1366,height=900){await send('Network.clearBrowserCookies');if(index!=null)await send('Network.setCookie',{name:'__Host-cashflow_session',value:sessions[index].token,url:base,secure:true,httpOnly:true,sameSite:'Lax',path:'/'});await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<640});await send('Page.navigate',{url:base+'/?member-test='+Date.now()});await until('document.body?.dataset.appReady === "true"');}
  try{
@@ -43,7 +43,13 @@ module.exports=async function browserCheck({base,sessions,aliceId,store,adminId,
   await value('document.querySelector("#memberSearch").focus()');await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
   assert.equal(await value('document.activeElement.id'),'memberAccessReason');assert.notEqual(await value('getComputedStyle(document.activeElement).outlineStyle'),'none');checks++;
   await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await assertReachableNavigation();await shot('admin-mobile');
-  await open(1,390,844);await until('memberAccess.fullReport && premiumData !== null');await assertReachableNavigation();await value('document.querySelector(\'[data-view="paidReportView"]\').click()');await until('document.querySelector("#paidReportView").classList.contains("is-active") && document.querySelector("#paidReport").textContent.includes("配息壓力測試")');checks++;
+  await open(1,390,844);await until('memberAccess.fullReport && premiumData !== null');await assertReachableNavigation();
+  await value('document.querySelector(\'.member-bottom-nav [data-member-nav="report"]\').click()');await until('document.querySelector("#freeReportView").classList.contains("is-active")');
+  await value('document.querySelector(\'#freeReport [data-goto="paidReportView"]\').click()');await until('document.querySelector("#paidReportView").classList.contains("is-active")');
+  assert.ok(!(await value('document.querySelector("#paidReport").textContent')).includes('配息壓力測試'),'empty ledger must not use annual profile estimates for stress calculations');checks++;
+  store.addLineLedgerEntryForUser({userId:aliceId,type:'income',amount:50000,category:'本薪',occurredAt:new Date().toISOString()});
+  await value('refreshLineSummary()');
+  await until('premiumData !== null && document.querySelector("#paidReport").textContent.includes("配息壓力測試")');checks++;
   const size=await value('({scroll:document.documentElement.scrollWidth,width:document.documentElement.clientWidth})');assert.ok(size.scroll<=size.width+1,JSON.stringify(size));checks++;await shot('paid-mobile');
   await value('Array.from(document.querySelectorAll("#paidReport h3")).find(e=>e.textContent==="配息壓力測試").scrollIntoView({block:"start"})');await shot('paid-stress-mobile');
   store.setMemberAccess(adminId,aliceId,false,'瀏覽器測試撤銷');await value('refreshMemberAccess()');await until('!memberAccess.fullReport && premiumData === null');assert.ok(!(await value('document.querySelector("#paidReport").textContent')).includes('下修 30%'));checks++;

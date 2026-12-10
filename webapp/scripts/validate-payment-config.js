@@ -38,7 +38,7 @@ function main() {
   const apiPublicBaseUrl = String(process.env.API_PUBLIC_BASE_URL || process.env.BACKEND_PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || "").trim();
   const consultationIgUrl = String(process.env.CONSULTATION_IG_URL || "https://www.instagram.com/chendino080077/").trim();
   const consultationLineUrl = String(process.env.CONSULTATION_LINE_URL || "").trim();
-  const fullReportPrice = moneyEnv("FULL_REPORT_PRICE_TWD", 499);
+  const fullReportPrice = moneyEnv("FULL_REPORT_PRICE_TWD", 300);
   const consultationDeposit = moneyEnv("CONSULTATION_DEPOSIT_TWD", 200);
   const consultationFee = moneyEnv("CONSULTATION_FEE_TWD", 1500);
 
@@ -64,7 +64,7 @@ function main() {
     errors.push("LINE_PAY_API_BASE_URL override is only allowed for local automated tests");
   }
   if (!isHttpsUrl(consultationIgUrl)) errors.push("CONSULTATION_IG_URL must be an HTTPS URL");
-  if (fullReportPrice !== 499) warnings.push(`FULL_REPORT_PRICE_TWD is ${fullReportPrice}; expected current product price is 499`);
+  if (fullReportPrice !== 300) warnings.push(`FULL_REPORT_PRICE_TWD is ${fullReportPrice}; expected current product price is 300`);
   if (consultationDeposit !== 200) errors.push("CONSULTATION_DEPOSIT_TWD must be 200");
   if (consultationFee !== 1500) errors.push("CONSULTATION_FEE_TWD must be 1500");
   if (catalog.full_report.amount !== fullReportPrice) errors.push("full_report catalog amount does not match FULL_REPORT_PRICE_TWD");

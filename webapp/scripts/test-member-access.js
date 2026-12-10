@@ -43,6 +43,9 @@ async function main(){
   for(let i=0;i<2;i++)status(await request('/api/admin/members/'+alice.id+'/access',0,'PATCH',{active:true,reason:'人工核款'}),200);
   let audit=await request('/api/admin/members/'+alice.id+'/access',0);assert.equal(audit.body.audit.length,1);checks++;
   const full=await request('/api/reports/full',1,'POST',{profile,holdings:[],simulationYears:20,monthlyCashflows:{1:profile}});status(full,200);assert.equal(full.body.report.simulation.length,20);assert.equal(full.body.report.calendar.length,12);checks+=2;
+  const forged=await request('/api/reports/full',1,'POST',{profile,holdings:[],cashflowMonth:'2026-01',monthlySummaries:{'2026-01':{hasData:true,income:999999,expense:0,investment:0,investmentIncome:0,remaining:999999}}});
+  status(forged,200);assert.equal(forged.body.report.cashflow.hasData,false);assert.equal(forged.body.report.calendar[0].investable,null);checks+=2;
+  status(await request('/api/reports/full',1,'POST',{profile,holdings:[],cashflowMonth:'2026-13'}),400);
   const newReport=await request('/api/reports',1,'POST',submission());status(newReport,201);assert.ok(newReport.body.report.entitlements.includes('full_report'));checks++;
   const secondSession=store.createUserSession(alice.id);const original=sessions[1];sessions[1]=secondSession;
   const access=await request('/api/users/me/access',1);assert.equal(access.body.access.fullReport,true);assert.equal(access.body.access.expiresAt,null);checks+=2;sessions[1]=original;

@@ -34,6 +34,7 @@
       </nav>
       <div class="header-actions">
         <button class="secondary-button mini-button header-home-button" data-goto="landingView" type="button">首頁</button>
+        <button class="secondary-button mini-button member-profile-button" data-goto="inputView" data-focus-section="householdCashflowSection" type="button">我的資料</button>
         <button class="secondary-button mini-button" id="lineLoginBtn" type="button" hidden>LINE 登入</button>
         <button class="secondary-button mini-button" id="logoutBtn" type="button" hidden>登出</button>
         <button class="icon-button" id="sampleBtn" type="button" title="套用範例資料" aria-label="套用範例資料">範例</button>
@@ -42,9 +43,10 @@
     </header>
 
     <nav class="tabbar app-tabs" id="memberNavigation" aria-label="會員功能" hidden>
-      <button class="tab" data-view="dashboardView" type="button">本月總覽</button>
-      <button class="tab" data-view="freeReportView" type="button">收支摘要</button>
-      <button class="tab paid-tab" data-view="paidReportView" type="button">完整報告</button>
+      <button class="tab" data-view="dashboardView" data-member-nav="overview" type="button">本月總覽</button>
+      <button class="tab" data-view="dashboardView" data-focus-section="dashboardRecentEntries" data-member-nav="ledger" type="button">記收支</button>
+      <button class="tab" data-view="inputView" data-focus-section="etfAllocationSection" data-member-nav="invest" type="button">我的投資</button>
+      <button class="tab" data-view="freeReportView" data-member-nav="report" type="button">我的報告</button>
       <button class="tab admin-tab" data-view="adminView" type="button" hidden>管理員後台</button>
     </nav>
     <div id="memberAccessNotice" class="member-access-notice" role="status" hidden>
@@ -135,7 +137,7 @@
           <div>
             <span class="eyebrow">Chen Dino 會員</span>
             <h2 id="memberAuthTitle">LINE 會員登入</h2>
-            <p>使用 LINE 帳號登入，安全取回跨裝置同步的家庭收支、ETF 部位與記帳資料。</p>
+            <p>使用 LINE 帳號登入，取回跨裝置同步的收支、持股與個人資料。</p>
           </div>
           <button class="primary-button" id="memberLineLoginBtn" type="button">使用 LINE 登入</button>
         </section>
@@ -274,7 +276,7 @@
               <article data-animate>
                 <h3>每月 5,000 / 10,000 分配表</h3>
                 <p>把存款、還款、保險壓力與可投資金額分開。</p>
-                <button class="secondary-button mini-button" data-goto="inputView" type="button">進階填寫家庭收支</button>
+                <button class="secondary-button mini-button" data-goto="inputView" data-focus-section="householdCashflowSection" type="button">填寫我的資料</button>
               </article>
               <article data-animate>
                 <h3>30 分鐘現金流健檢</h3>
@@ -330,8 +332,8 @@
         <div class="section-title dashboard-heading">
           <div>
             <span class="dashboard-period" id="dashboardPeriod">本月</span>
-            <h2 id="dashboardTitle">把這個月，看得更清楚。</h2>
-            <p>分開顯示本月實際記帳與原定預算，立即看見目前差額。</p>
+            <h2 id="dashboardTitle">本月總覽</h2>
+            <p>看看這個月的收入、支出與剩餘。</p>
           </div>
           <button class="secondary-button mini-button" id="refreshDashboardBtn" type="button" aria-label="重新整理本月總覽">更新</button>
         </div>
@@ -341,60 +343,43 @@
       <section id="inputView" class="view app-view" aria-labelledby="inputTitle">
         <div class="section-title">
           <div>
-            <span class="journal-kicker">OUR EVERYDAY PLAN</span><h2 id="inputTitle">一起，把生活安排好。</h2>
-            <p>依月份記錄家庭收支與投資部位，建立完整的財務分析基礎。</p>
+            <h2 id="inputTitle">我的資料與投資</h2>
+            <p>更新存款、理財目標與持有部位。</p>
           </div>
           <button class="primary-button" id="generateBtn" type="button">產生報告</button>
         </div>
 
-        <nav class="workspace-nav" aria-label="報告工作台導覽">
+        <nav class="workspace-nav" aria-label="資料與投資導覽">
           <div class="workspace-tabs">
-            <button class="workspace-tab" data-goto="freeReportView" type="button">健檢結果</button>
-            <button class="workspace-tab is-active" data-goto="inputView" data-focus-section="householdCashflowSection" type="button">家庭收支</button>
-            <button class="workspace-tab" data-goto="inputView" data-focus-section="etfAllocationSection" type="button">ETF 部位配置</button>
-            <button class="workspace-tab" data-goto="inputView" data-focus-section="monthlyCashflowSection" type="button">月份現金流</button>
+            <button class="workspace-tab is-active" data-goto="inputView" data-focus-section="householdCashflowSection" type="button">我的資料</button>
+            <button class="workspace-tab" data-goto="inputView" data-focus-section="etfAllocationSection" type="button">我的投資</button>
           </div>
           <div class="workspace-actions">
             <button class="text-link-button" data-goto="dashboardView" data-member-nav="overview" type="button">回本月總覽</button>
             <button class="text-link-button" data-goto="landingView" data-focus-section="quickCheckPanel" data-allow-member-onboarding="true" type="button">重新健檢</button>
-            <button class="text-link-button" data-goto="freeReportView" type="button">返回健檢結果</button>
+            <button class="text-link-button" data-goto="freeReportView" type="button">我的報告</button>
           </div>
         </nav>
 
         <div class="input-grid">
           <form class="panel" id="profileForm">
             <span id="householdCashflowSection" class="workspace-anchor" aria-hidden="true"></span>
+            <span id="monthlyCashflowSection" class="workspace-anchor" aria-hidden="true"></span>
             <div>
-              <h3>年度預設值</h3>
-              <p class="panel-note">這是每月預算底稿。修改後會同步到尚未個別調整的月份；LINE 實際記帳不會覆蓋這裡。</p>
+              <h3>我的資料</h3>
+              <p class="panel-note">收支請到「記收支」填寫，這裡管理存款與理財目標。</p>
             </div>
             <div class="field-grid">
-              <label>月收入<input id="monthlyIncome" type="number" min="0" step="1000" /></label>
-              <label>固定支出<input id="fixedExpense" type="number" min="0" step="1000" /></label>
-              <label>保險支出<input id="insuranceExpense" type="number" min="0" step="500" /></label>
-              <label>貸款支出<input id="loanExpense" type="number" min="0" step="1000" /></label>
               <label>現金存款<input id="cashSavings" type="number" min="0" step="10000" /></label>
-              <label>每月投資<input id="monthlyInvestment" type="number" min="0" step="1000" /></label>
               <label>年齡<input id="age" type="number" min="18" max="80" step="1" /></label>
               <label>退休月花費<input id="retirementMonthlyNeed" type="number" min="0" step="1000" /></label>
             </div>
-            <div class="panel-subhead monthly-cashflow-head" id="monthlyCashflowSection">
-              <div>
-                <h3>月份預算</h3>
-                <span>沿用年度預設，也可逐月覆寫</span>
-              </div>
-              <div class="subhead-actions">
-                <button class="secondary-button mini-button" id="applyProfileToMonthsBtn" type="button">套用預設到全年</button>
-                <button class="secondary-button mini-button" id="clearMonthsBtn" type="button">全部恢復預設</button>
-              </div>
-            </div>
-            <div id="monthlyCashflowEditor" class="monthly-editor"></div>
           </form>
 
           <section class="panel" id="etfAllocationSection">
             <div class="panel-head">
               <div>
-                <h3>ETF 與個股持股</h3>
+                <h3>我的投資</h3>
                 <p class="panel-note">輸入持有代號與投入金額，再核對相關官方資料並分析共同持股。計算以投入金額加權，並非即時市值。</p>
               </div>
               <button class="secondary-button" id="addHoldingBtn" type="button">＋ 新增部位</button>
@@ -416,7 +401,7 @@
         <div class="financial-save-panel">
           <div>
             <strong>保存本次填寫的資料</strong>
-            <p>一次儲存年度預設、12 個月份與 ETF／個股部位。</p>
+            <p>儲存個人資料與 ETF／個股部位。</p>
             <p id="financialSaveStatus" role="status" aria-live="polite" aria-atomic="true">填寫完成後，按下儲存確認保存結果。</p>
           </div>
           <button class="primary-button" id="saveFinancialDataBtn" data-save-financial type="button" aria-describedby="financialSaveStatus">儲存全部變更</button>
@@ -427,7 +412,7 @@
         <div class="section-title">
           <div>
             <h2 id="databaseTitle">ETF 官方資料與走勢</h2>
-            <p id="databaseSummary">依家庭收支持有的 ETF 查看官方明細，也可以自行選擇比較價格。</p>
+            <p id="databaseSummary">查看持有 ETF 的官方明細，也可以選擇標的比較價格。</p>
           </div>
           <button class="secondary-button" id="reloadDataBtn" type="button">重新讀取</button>
         </div>
@@ -445,7 +430,7 @@
           </div>
           <div id="priceChartSelection" class="etf-chart-selection" aria-label="已選取比較 ETF"></div>
           <p id="priceChartStatus" class="panel-note" role="status" aria-live="polite">請選擇比較標的。</p>
-          <p class="panel-note">同一交易日起點為 100，僅比較價格變化，未計入配息。成分股與價格明細依家庭收支持有的 ETF 顯示。</p>
+          <p class="panel-note">同一交易日起點為 100，僅比較價格變化，未計入配息。明細依「我的投資」持有的 ETF 顯示。</p>
           <div id="priceChartSummary" class="metrics compact-metrics"></div>
           <p class="panel-note">資料日期依各欄標示；尚未取得或核對中的資料會明確標示，不會自行推估。</p>
           <canvas id="officialPriceChart" height="260" role="img" aria-label="官方 ETF 價格相對走勢" aria-describedby="priceChartStatus priceChartSummary"></canvas>
@@ -461,7 +446,7 @@
       <section id="freeReportView" class="view app-view" aria-labelledby="freeTitle">
         <div class="section-title">
           <div>
-            <h2 id="freeTitle">現金流健檢報告</h2>
+            <h2 id="freeTitle">我的報告</h2>
             <p>檢視財務分數、本月現金流與三項優先行動，評估是否需要進一步分析。</p>
           </div>
         </div>
@@ -537,6 +522,7 @@
           </div>
         </div>
         <section class="panel admin-login-panel">
+          <section class="panel" aria-labelledby="manualAdminTitle"><h3 id="manualAdminTitle">個人轉帳核款</h3><p>請在自己的 LINE Pay 收款紀錄核對實際到款，再開通會員。回報內容是會員自行填寫，並非到款證明。</p><label>核款狀態<select id="manualAdminStatus"><option value="pending">待核款</option><option value="approved">已核款</option><option value="rejected">未通過</option><option value="awaiting_payment">尚未回報</option></select></label><button type="button" class="secondary-button" id="manualAdminRefresh">重新整理核款清單</button><div id="manualAdminList" aria-live="polite"></div></section>
           <label>會員編號查詢<input id="memberSearch" type="search" autocomplete="off" /></label><label>操作原因<input id="memberAccessReason" type="text" maxlength="300" required placeholder="人工核款、試用或取消" /></label><div id="memberAdminList" aria-live="polite"></div><pre id="memberAudit" aria-live="polite"></pre>
           <button class="primary-button" id="loadAdminBtn" type="button">載入客戶資料</button>
           <p class="panel-note" id="adminStatus">尚未連線後臺。</p>
@@ -550,23 +536,19 @@
     <nav class="member-bottom-nav" aria-label="會員主要功能">
       <button class="member-nav-item" data-member-nav="overview" data-goto="dashboardView" type="button">
         <img class="member-nav-icon" src="./assets/icons/house.svg" alt="" width="20" height="20" />
-        <span>總覽</span>
+        <span>本月總覽</span>
       </button>
       <button class="member-nav-item" data-member-nav="ledger" data-goto="dashboardView" data-focus-section="dashboardRecentEntries" type="button">
         <img class="member-nav-icon" src="./assets/icons/journal-text.svg" alt="" width="20" height="20" />
-        <span>記帳</span>
-      </button>
-      <button class="member-nav-item" data-member-nav="budget" data-goto="inputView" data-focus-section="monthlyCashflowSection" type="button">
-        <img class="member-nav-icon" src="./assets/icons/calendar3.svg" alt="" width="20" height="20" />
-        <span>預算</span>
+        <span>記收支</span>
       </button>
       <button class="member-nav-item" data-member-nav="invest" data-goto="inputView" data-focus-section="etfAllocationSection" type="button">
         <img class="member-nav-icon" src="./assets/icons/graph-up.svg" alt="" width="20" height="20" />
-        <span>投資</span>
+        <span>我的投資</span>
       </button>
       <button class="member-nav-item" data-member-nav="report" data-goto="freeReportView" type="button">
         <img class="member-nav-icon" src="./assets/icons/file-earmark-text.svg" alt="" width="20" height="20" />
-        <span>報告</span>
+        <span>我的報告</span>
       </button>
     </nav>
 

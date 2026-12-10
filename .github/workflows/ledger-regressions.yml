@@ -39,7 +39,7 @@ jobs:
         run: node webapp/scripts/run-ledger-regressions.js --browser
       - name: Verify membership API and browser roles
         run: |
-          node --test webapp/scripts/test-member-navigation.js
+          node --test webapp/scripts/test-member-navigation.js webapp/scripts/test-monthly-ledger-reports.js webapp/scripts/test-payment-form-preservation.js
           node webapp/scripts/test-auth-boundaries.js
           node webapp/scripts/test-member-access.js --browser
       - name: Verify updater preservation and candidate rejection
@@ -72,6 +72,7 @@ jobs:
           docker run --rm portfolio-candidate node scripts/test-line-auth.js
           docker run --rm portfolio-candidate node scripts/test-auth-boundaries.js
           docker run --rm portfolio-candidate node scripts/test-customer-api.js
+          docker run --rm portfolio-candidate node scripts/test-manual-payments.js
       - name: Verify real official sources and empty-cache API on Node 24 Alpine
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.source_diagnostics && !inputs.jpm_diagnostics }}
         run: docker run --rm portfolio-candidate node scripts/verify-portfolio-runtime.js
