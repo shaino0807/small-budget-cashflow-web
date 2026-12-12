@@ -1358,14 +1358,14 @@ async function handleLineWebhook(rawBody, options = {}) {
     if (event.message?.type !== "text") continue;
     const text = String(event.message.text || "");
     const userId = event.source?.userId || "";
-    // Only signed, one-to-one pilot commands are consumed before parsing ledger entries.
-    const trial = await require("./line-pilot").route(event, options.store, {
+    // Menu navigation must not be interpreted as input for a pending transaction.
+    const guide = await require("./line-menu").route(event, options.store, {
       voice: lineVoiceConfig(), image: lineReadiness().imageParserConfigured,
       voiceConfirmationMessage, voiceConfirmationText,
       reviewMessages, batchReviewText, voiceConsentMessage, cancelableTextMessage
     });
-    if (trial) {
-      replies.push({ messageType: "text", ledgerCount: 0, ...await replyLineMessage(event.replyToken, trial) });
+    if (guide) {
+      replies.push({ messageType: "text", ledgerCount: 0, ...await replyLineMessage(event.replyToken, guide) });
       continue;
     }
     const imagePending = options.store && userId ? options.store.linePendingInput(userId) : null;
