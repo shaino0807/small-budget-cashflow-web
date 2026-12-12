@@ -1473,7 +1473,7 @@ server.listen(port, "0.0.0.0", () => {
   }
   if (process.env.LINE_RICH_MENU_AUTO_DEPLOY === "1" && process.env.LINE_CHANNEL_ACCESS_TOKEN) {
     lineRichMenuStatus = { ...lineRichMenuStatus, status: "deploying", error: null };
-    execFile(process.execPath, [path.join(root, "scripts", "deploy-line-rich-menu.js")], {
+    execFile(process.execPath, [path.join(root, "scripts", "prepare-line-pilot.js")], {
       cwd: root,
       env: process.env,
       timeout: 60000,
@@ -1489,7 +1489,10 @@ server.listen(port, "0.0.0.0", () => {
           lineRichMenuStatus = {
             ...lineRichMenuStatus,
             status: "ready",
-            richMenuId: result.richMenuId || null,
+            scope: "private-pilot",
+            defaultUnchanged: result.defaultUnchanged === true,
+            imageVerified: result.imageVerified === true,
+            richMenuId: null,
             flexValidated: result.flexValidated === true,
             error: null
           };

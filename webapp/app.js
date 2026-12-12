@@ -161,6 +161,9 @@ const sampleState = {
 
 let state = loadState();
 let activeView = availableViews.includes(sessionStorage.getItem(viewSessionKey)) ? sessionStorage.getItem(viewSessionKey) : "landingView";
+// Preserve the report destination while login/onboarding temporarily shows home.
+const lineReportIntentKey = "cashflow.lineReportIntent";
+if (new URLSearchParams(location.search).get("from") === "line-menu" && new URLSearchParams(location.search).get("view") === "paidReportView") sessionStorage.setItem(lineReportIntentKey, "paidReportView");
 let activeWorkspaceSection = sessionStorage.getItem(workspaceSectionSessionKey) || "householdCashflowSection";
 let activeMemberNav = memberNavItems.includes(sessionStorage.getItem(memberNavSessionKey)) ? sessionStorage.getItem(memberNavSessionKey) : "overview";
 let upgradeReturnLocation = { view: "freeReportView", section: activeWorkspaceSection };
@@ -599,7 +602,8 @@ async function initializeMemberAuth() {
       memberAccess=bootstrap.user.access;
       applyMemberBootstrap(bootstrap);
       const requested = new URLSearchParams(location.search).get("view");
-      activeView = availableViews.includes(requested) ? requested : activeView;
+      activeView = sessionStorage.getItem(lineReportIntentKey) === "paidReportView" ? "paidReportView"
+        : availableViews.includes(requested) ? requested : activeView;
       if (authState.user.onboardingCompleted && activeView === "landingView") activeView = "dashboardView";
       if (!authState.user.onboardingCompleted) activeView = "landingView";
     } else if (authState.configured) {
@@ -614,11 +618,13 @@ async function initializeMemberAuth() {
 
 function beginLineLogin() {
   if (!authState.configured) return showToast("LINE Login 尚未完成設定");
-  const returnTo = authState.user?.onboardingCompleted ? activeView : "landingView";
+  const returnTo = sessionStorage.getItem(lineReportIntentKey) === "paidReportView" ? "paidReportView"
+    : authState.user?.onboardingCompleted ? activeView : "landingView";
   location.assign(apiUrl(`/api/auth/line/start?returnTo=${encodeURIComponent(returnTo)}`));
 }
 
 function clearMemberBrowserState() {
+  sessionStorage.removeItem(lineReportIntentKey);
   localStorage.removeItem(storageKey);
   sessionStorage.removeItem(reportAccessSessionKey);
   sessionStorage.removeItem(viewSessionKey);
@@ -3945,6 +3951,15 @@ function syncViewUrl(viewId, sectionId, mode='push') {
 
 async function goTo(viewId, sectionId = "", memberNav = "", options = {}) {
   const sequence=++navigationSequence;
+  // Resolve the destination before checking access. Leave the intent for retry on failure.
+  const returnToLineReport = authState.authenticated && authState.user?.onboardingCompleted
+    && ["landingView", "dashboardView", "freeReportView", "paidReportView"].includes(viewId)
+    && sessionStorage.getItem(lineReportIntentKey) === "paidReportView";
+  if (returnToLineReport) {
+    viewId = "paidReportView";
+    sectionId = "";
+    memberNav = "report";
+  }
   if(!availableViews.includes(viewId))viewId='dashboardView';
   if(viewId!=='landingView'&&!authState.authenticated){showToast('請先使用 LINE 登入');viewId='landingView';}
   if(authState.authenticated&&(viewId==='adminView'||premiumViews.includes(viewId))){
@@ -3962,6 +3977,7 @@ async function goTo(viewId, sectionId = "", memberNav = "", options = {}) {
   if(viewId==='adminView'&&memberAccess.role!=='admin'){showToast('需要管理員權限');viewId='dashboardView';options={...options,historyMode:'replace'};}
   if (["inputView", "databaseView"].includes(viewId)) void ensurePortfolioCatalog().then(()=>{renderHoldings();refreshReports();});
   const isCompletedMember = authState.authenticated && authState.user?.onboardingCompleted;
+  if (isCompletedMember && returnToLineReport) sessionStorage.removeItem(lineReportIntentKey);
   if (viewId === "landingView" && isCompletedMember && !options.allowMemberOnboarding) {
     viewId = "dashboardView";
     sectionId = "";

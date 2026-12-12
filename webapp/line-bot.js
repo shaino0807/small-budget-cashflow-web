@@ -1358,6 +1358,16 @@ async function handleLineWebhook(rawBody, options = {}) {
     if (event.message?.type !== "text") continue;
     const text = String(event.message.text || "");
     const userId = event.source?.userId || "";
+    // Only signed, one-to-one pilot commands are consumed before parsing ledger entries.
+    const trial = await require("./line-pilot").route(event, options.store, {
+      voice: lineVoiceConfig(), image: lineReadiness().imageParserConfigured,
+      voiceConfirmationMessage, voiceConfirmationText,
+      reviewMessages, batchReviewText, voiceConsentMessage, cancelableTextMessage
+    });
+    if (trial) {
+      replies.push({ messageType: "text", ledgerCount: 0, ...await replyLineMessage(event.replyToken, trial) });
+      continue;
+    }
     const imagePending = options.store && userId ? options.store.linePendingInput(userId) : null;
     if (/^圖片補充/.test(text.trim()) || (imagePending?.type === "image_clarification" && !parseLineCommand(text) && !["啟用圖片記帳", "同意並啟用圖片記帳", "停用圖片記帳"].includes(text.trim()))) {
       let reply, confirm = false, ledgerCount = 0, recordedEntries = [];

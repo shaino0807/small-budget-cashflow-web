@@ -101,8 +101,8 @@ async function waitForServer() {
   throw new Error("Auth test server did not start");
 }
 
-async function oauthLogin(code) {
-  const started = await request("/api/auth/line/start?returnTo=inputView");
+async function oauthLogin(code, returnTo = "inputView") {
+  const started = await request(`/api/auth/line/start?returnTo=${encodeURIComponent(returnTo)}`);
   if (started.status !== 302) throw new Error("LINE Login start did not redirect");
   const authorization = new URL(started.headers.get("location"));
   if (!authorization.searchParams.get("code_challenge") || authorization.searchParams.get("code_challenge_method") !== "S256") {
@@ -114,6 +114,9 @@ async function oauthLogin(code) {
   const setCookie = callback.headers.get("set-cookie") || "";
   if (callback.status !== 303 || !setCookie.includes("HttpOnly") || !setCookie.includes("Secure") || !setCookie.includes("SameSite=Lax")) {
     throw new Error("LINE callback did not issue the secure session cookie");
+  }
+  if (new URL(callback.headers.get("location")).searchParams.get("view") !== returnTo) {
+    throw new Error("LINE login lost its requested return view");
   }
   return cookieFrom(callback);
 }
@@ -161,7 +164,7 @@ async function main() {
     const anonymousSession = await request("/api/auth/session");
     if (!anonymousSession.body.configured || anonymousSession.body.authenticated) throw new Error("Anonymous auth state is wrong");
 
-    const firstCookie = await oauthLogin("first-device");
+    const firstCookie = await oauthLogin("first-device", "paidReportView");
     const firstHeaders = { Cookie: firstCookie };
     const firstToken = decodeURIComponent(firstCookie.slice(firstCookie.indexOf("=") + 1));
     const rawSessionStore = ["customers.sqlite", "customers.sqlite-wal"]

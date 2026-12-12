@@ -17,7 +17,8 @@ function fixture(){
     navigationSequence:0,state:{paidUnlocked:true,profile:{},holdings:[],monthlyCashflows:{},simulationYears:20},
     activeView:'adminView',activeMemberNav:'',activeWorkspaceSection:'',viewSessionKey:'view',memberNavSessionKey:'nav',workspaceSectionSessionKey:'section',
     premiumViews:['paidReportView','simulationView','calendarView'],availableViews:['landingView','dashboardView','freeReportView','adminView','paidReportView','upgradeView','inputView','simulationView','calendarView'],memberNavItems:[],
-    location:{href:'https://example.test/?view=adminView'},history:{},sessionStorage:{setItem(){}},
+    location:{href:'https://example.test/?view=adminView'},history:{},lineReportIntentKey:'cashflow.lineReportIntent',
+    sessionStorage:{data:new Map(),setItem(k,v){this.data.set(k,String(v));},getItem(k){return this.data.get(k)??null;},removeItem(k){this.data.delete(k);}},
     document:{querySelectorAll(){return[];},querySelector(s){return s==='.view.is-active'?{id:context.activeView}:node(s);}},
     q:node,showToast:m=>messages.push(m),refreshMemberAuthUi(){},refreshReports(){},applyEntitlements(){context.state.paidUnlocked=context.memberAccess.fullReport;},
     memberNavForLocation(){return '';},syncWorkspaceTabs(){},syncMemberBottomNav(){},
@@ -76,4 +77,37 @@ test('initial report and payment deep links override a stale overview tab select
     await vm.runInContext('(async()=>{'+source.slice(start,end)+'})()',c);
     assert.equal(c.activeMemberNav,'report',view+' must highlight 我的報告');
   }
+});
+
+test('LINE report return after onboarding rechecks membership and consumes intent once',async()=>{
+  for(const allowed of [false,true]){
+    const {c}=fixture();
+    let calls=0;
+    c.apiRequest=async()=>{calls++;return {access:{role:'member',fullReport:allowed,status:allowed?'active':'free'}};};
+    c.state.paidUnlocked=!allowed;
+    c.sessionStorage.setItem('cashflow.lineReportIntent','paidReportView');
+    c.authState.user.onboardingCompleted=false;
+    await c.goTo('landingView');
+    assert.equal(c.sessionStorage.getItem('cashflow.lineReportIntent'),'paidReportView');
+    c.authState.user.onboardingCompleted=true;
+    await c.goTo('dashboardView');
+    assert.equal(calls,1,'receipt of a report intent requires a fresh access check');
+    assert.equal(c.activeView,allowed?'paidReportView':'upgradeView');
+    assert.equal(c.sessionStorage.getItem('cashflow.lineReportIntent'),null);
+    await c.goTo('dashboardView');
+    assert.equal(c.activeView,'dashboardView');
+  }
+});
+test('LINE report return pauses on unavailable membership and can retry',async()=>{
+  const {c}=fixture();
+  c.activeView='dashboardView';
+  c.sessionStorage.setItem('cashflow.lineReportIntent','paidReportView');
+  c.apiRequest=async()=>{throw Object.assign(Error('unavailable'),{status:503});};
+  await c.goTo('dashboardView');
+  assert.equal(c.activeView,'dashboardView');
+  assert.equal(c.sessionStorage.getItem('cashflow.lineReportIntent'),'paidReportView');
+  c.apiRequest=async()=>({access:{role:'member',fullReport:true}});
+  await c.goTo('paidReportView');
+  assert.equal(c.activeView,'paidReportView');
+  assert.equal(c.sessionStorage.getItem('cashflow.lineReportIntent'),null);
 });
