@@ -1,0 +1,31 @@
+name: LINE four-grid isolated checks
+on:
+  push:
+    branches: ['codex/line-menu-cloud-check-20261213']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the parent, change list and test patch
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD^)" = ab237f05fd6d1a8e9c0bdf1cb516551c901edc55
+          test "$(git diff --name-only HEAD^ HEAD | LC_ALL=C sort | paste -sd, -)" = '.github/workflows/line-menu-cloud.yml,tools/line-cloud-check/candidate.patch'
+          echo '8d81ee99c70ad3dd535519f73f0e0353de937d8a87c15a272764cfc4d0ff2f58  tools/line-cloud-check/candidate.patch' | sha256sum --check -
+          git apply --check tools/line-cloud-check/candidate.patch
+          git apply tools/line-cloud-check/candidate.patch
+      - name: Run eight suites without external networking
+        run: |
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            -v "$PWD:/input:ro" -w /tmp/check node:24-bookworm-slim \
+            sh -ec 'cp -R /input/webapp /input/tools /input/render.yaml /input/.github ./
+            node --version
+            node --check webapp/app.js
+            node tools/line-cloud-check/verify.cjs ci --ci'
