@@ -562,8 +562,20 @@ async function handleRequest(req, res) {
   }
   if(urlPath==='/api/users/me/manual-payment') {
     try { const m=memberSession(req,{required:true});
-      if(req.method==='GET') return sendJson(res,200,{ok:true,...getCustomerStore().manualPaymentState(m.user.id)});
-      if(req.method==='POST') return sendJson(res,201,{ok:true,request:getCustomerStore().createManualPayment(m.user.id)});
+      if(req.method==='GET') {
+          const state=getCustomerStore().manualPaymentState(m.user.id);
+          // A cached pre-release client renders a fixed NT$300 above the QR.
+          if(state.request?.status==='awaiting_payment' && state.request.amount!==300 &&
+             Number(url.searchParams.get('quotedAmount'))!==state.request.amount)
+            return sendJson(res,409,{ok:false,error:'方案金額已更新，請重新整理後再確認付款。'});
+          return sendJson(res,200,{ok:true,...state});
+        }
+      if(req.method==='POST') {
+          const body=await readJson(req,3000);
+          if(body.quotedAmount!==require('./manual-payments').manualPaymentProduct.amount)
+            return sendJson(res,409,{ok:false,error:'方案金額已更新，請重新整理後再確認付款。'});
+          return sendJson(res,201,{ok:true,request:getCustomerStore().createManualPayment(m.user.id)});
+        }
       return sendJson(res,405,{ok:false,error:'不支援的操作'});
     }catch(e){return sendJson(res,e.statusCode||400,{ok:false,error:publicStoreError(e)});}
   }
@@ -849,6 +861,26 @@ async function handleRequest(req, res) {
     }
     return;
   }
+  // Keep free-text searches out of URLs. The session determines the ledger owner.
+  if (urlPath === "/api/ledger/month" && req.method === "POST") {
+    readJson(req, 4096).then(body=>{
+      const {user}=memberSession(req,{required:true});
+      const page=getCustomerStore().monthEntriesForUser(user.id,body);
+      sendJson(res,200,{ok:true,page});
+    }).catch(error=>sendJson(res,error.statusCode||400,{ok:false,error:publicStoreError(error)}));
+    return;
+  }
+  const checkEntry=urlPath.match(/^\/api\/ledger\/([0-9a-f-]+)\/checked$/i);
+  if (checkEntry && req.method === "PATCH") {
+    readJson(req, 1000).then(body=>{
+      const {user}=memberSession(req,{required:true});
+      const result=getCustomerStore().checkMonthEntry({userId:user.id,entryId:checkEntry[1],checked:body.checked,version:body.version});
+      sendJson(res,200,{ok:true,...result});
+    }).catch(error=>sendJson(res,error.statusCode||400,{ok:false,error:publicStoreError(error)}));
+    return;
+  }
+
+
   if (urlPath === "/api/ledger" && req.method === "GET") {
     try {
       const member = memberSession(req);
@@ -898,7 +930,7 @@ async function handleRequest(req, res) {
       .then((body) => {
         const member = memberSession(req);
         const entry = member
-          ? getCustomerStore().updateLineLedgerEntryForUser({ userId: member.user.id, entryId: ledgerEntryMatch[1], patch: body.patch || body })
+          ? getCustomerStore().updateLineLedgerEntryForUser({ userId: member.user.id, entryId: ledgerEntryMatch[1], patch: body.patch || body, version: body.version })
           : getCustomerStore().updateLineLedgerEntryForReport({
             reportId: body.reportId,
             accessCode: accessCode(req, url),
@@ -915,7 +947,7 @@ async function handleRequest(req, res) {
     try {
       const member = memberSession(req);
       const entry = member
-        ? getCustomerStore().deleteLineLedgerEntryForUser({ userId: member.user.id, entryId: ledgerEntryMatch[1] })
+        ? getCustomerStore().deleteLineLedgerEntryForUser({ userId: member.user.id, entryId: ledgerEntryMatch[1], version: url.searchParams.get("version") ?? undefined })
         : getCustomerStore().deleteLineLedgerEntryForReport({
           reportId: url.searchParams.get("reportId"),
           accessCode: accessCode(req, url),

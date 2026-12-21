@@ -9,7 +9,7 @@ const reportVersion = "cashflow-report-v2";
 const apiBase = String(window.CASHFLOW_API_BASE || "").replace(/\/$/, "");
 const consultationIgUrl = String(window.CONSULTATION_IG_URL || "https://www.instagram.com/chendino080077/");
 const consultationLineUrl = String(window.CONSULTATION_LINE_URL || "");
-const fullReportPriceTwd = 300;
+const fullReportPriceTwd = 1500;
 const consultationDepositTwd = Math.max(1, Math.round(Number(window.CONSULTATION_DEPOSIT_TWD || 200)));
 const consultationFeeTwd = Math.max(1, Math.round(Number(window.CONSULTATION_FEE_TWD || 1500)));
 const disclaimer = "本 App 僅供教育與財務規劃參考，不構成任何投資建議、買賣建議或保證報酬。所有投資皆有風險，使用者應自行判斷並承擔投資結果。";
@@ -173,6 +173,7 @@ let accessRequest=null, accessUnavailable=false, navigationSequence=0;
 let premiumError='', premiumFailedSignature='';
 const premiumViews=['paidReportView','simulationView','calendarView'];
 function clearPremium() {
+  const details=q('#journalDetails');if(details){details.hidden=true;details.innerHTML='';}
   premiumEpoch++;premiumData=null;premiumSignature='';
   premiumError='';premiumFailedSignature='';
   portfolioRuntime?.controller?.abort();
@@ -1508,7 +1509,7 @@ function stockSafetyReport(report) {
 function buildReport() {
   const snapshot = dashboardSnapshot();
   const profile = authState.authenticated && authState.user?.onboardingCompleted
-    ? {...state.profile, monthlyIncome:snapshot.actual.income + snapshot.actual.investmentIncome,
+    ? {...state.profile, monthlyIncome:snapshot.actual.income,
       fixedExpense:snapshot.actual.expense, insuranceExpense:0,loanExpense:0, monthlyInvestment:snapshot.actual.investment}
     : state.profile;
   const holdings = state.holdings;
@@ -1773,6 +1774,7 @@ function refreshReports() {
   renderFreeReport();
   renderUpgrade();
   renderPaidReport();
+  planning.display();
   renderSimulation();
   renderCalendar();
 }
@@ -1843,68 +1845,477 @@ function cashflowCompositionHtml(values, label = "本月現金流分配") {
   </figure>`;
 }
 
-function renderDashboard() {
-  const root = q('#dashboardContent');
-  if (!root) return;
-  const snapshot = dashboardSnapshot();
-  const oldForm = q('#quickLedgerForm');
-  const today = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Taipei'}).format(new Date());
-  const defaultEntryDate = today.startsWith(snapshot.monthKey) ? today : snapshot.monthKey + '-01';
-  const sameMonth = root.dataset.renderedMonth === snapshot.monthKey;
-  const draft = oldForm && sameMonth ? Object.fromEntries(new FormData(oldForm)) : null;
-  const requestId = oldForm?.dataset.requestId;
-  const editingId = oldForm?.dataset.entryId;
-  const focusedName = oldForm?.contains(document.activeElement) ? document.activeElement.name : null;
-  root.dataset.renderedMonth = snapshot.monthKey;
-  q('#dashboardPeriod').textContent = snapshot.monthLabel;
-  root.innerHTML = `
-    <label class="month-picker">查看月份 <input type="month" id="summaryMonth" value="${escapeHtml(snapshot.monthKey)}"></label>
-    ${reportCashflowSummaryHtml()}
-    ${monthCloseSummaryHtml()}
-    <section class="dashboard-section" id="dashboardRecentEntries" aria-labelledby="dashboardRecentTitle">
-      <h3 id="dashboardRecentTitle">記收支</h3>
-      <p>可在官方 LINE 記帳，也可以在這裡新增。</p>
-      <form id="quickLedgerForm" class="field-grid">
-        <label>類型<select name="type"><option value="expense">生活支出</option><option value="income">收入</option><option value="investment">投入投資</option><option value="investment_income">投資流入</option></select></label>
-        <label>金額<input name="amount" type="number" min="1" max="1000000000" step="1" required inputmode="numeric"></label>
-        <label>日期<input name="date" type="date" required value="${defaultEntryDate}"></label>
-        <label>備註<input name="note" maxlength="200" placeholder="例如：午餐"></label>
-        <button type="submit" class="primary-button">記一筆</button>
-        <button type="button" id="cancelLedgerEdit" class="text-link-button" hidden>取消修改</button>
-        <p id="quickLedgerStatus" role="status" aria-live="polite"></p>
-      </form>
-      ${snapshot.hasActualEntries ? `<details><summary>支出分類與明細</summary>${expenseCategoryOverviewHtml(snapshot.actual)}${ledgerBreakdownHtml(snapshot.actual)}</details>
-      <div class="dashboard-entry-list journal-ledger-wrap"><table class="journal-ledger"><caption>最近 ${snapshot.recentEntries.length} 筆記帳</caption>
-      <thead><tr><th>日期</th><th>項目</th><th>金額</th><th>操作</th></tr></thead><tbody>
-      ${snapshot.recentEntries.map(entry => `<tr><td>${escapeHtml(new Date(entry.occurredAt).toLocaleDateString('zh-TW', {timeZone:'Asia/Taipei', month:'numeric',day:'numeric'}))}</td><td>${escapeHtml(entry.note || entry.ticker || entry.category)}</td><td>${lineEntrySignedAmount(entry)}</td><td><button type="button" class="text-link-button" data-edit-entry="${escapeHtml(entry.id)}">修改</button><button type="button" class="text-link-button" data-delete-entry="${escapeHtml(entry.id)}">刪除</button></td></tr>`).join('')}
-      </tbody></table></div>` : '<p>這個月還沒有記帳。</p>'}
-    </section>
-    <div class="dashboard-secondary-actions"><button class="text-link-button" data-goto="inputView" data-focus-section="householdCashflowSection" type="button">我的資料</button><button class="text-link-button" data-goto="freeReportView" data-member-nav="report" type="button">我的報告</button></div>`;
-  q('#summaryMonth').addEventListener('change', event => {if(event.target.value) refreshLineSummary({month:event.target.value});});
-  const form = q('#quickLedgerForm');
-  if (draft) {
-    for (const [name, value] of Object.entries(draft)) form.elements.namedItem(name).value = value;
-    if (requestId) form.dataset.requestId = requestId;
-    if (editingId) {
-      form.dataset.entryId = editingId;
-      form.querySelector('button[type="submit"]').textContent = '儲存修改';
-      q('#cancelLedgerEdit').hidden = false;
-    }
-    if (focusedName) form.elements.namedItem(focusedName)?.focus({preventScroll:true});
+// Monthly journal. Keep the receipt in memory. Review state lives on each saved entry.
+let ledgerReceipt = null, ledgerBusy = false;
+function journalToday() {
+  return new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei"}).format(new Date());
+}
+function journalKey(s) { return JSON.stringify([financialOwner(),s.monthKey]); }
+function journalCategory(type,note) {
+  const rules = type==='income' ? [[/薪水|薪資|月薪|本薪/,'本薪'],[/獎金|年終/,'獎金'],[/兼職|接案|外快/,'額外收入']] :
+    [[/房租|租金/,'房租'],[/早餐|午餐|晚餐|餐費|便當|咖啡|飲料|宵夜|伙食/,'伙食'],
+     [/捷運|公車|交通|加油|停車|高鐵|火車|計程車|uber/i,'交通'],[/電話費|電費|水費|網路費|訂閱/,'生活帳單'],
+     [/看病|看醫生|醫療|藥/,'醫療'],[/電影|遊戲|旅遊/,'娛樂'],[/保費|保險/,'保險'],[/學費|課程/,'教育'],[/家用|孝親/,'家庭']];
+  return rules.find(([rule])=>rule.test(note))?.[1] || canonicalLedgerCategory(type,'');
+}
+const ledgerTransfer = /轉帳|轉賬|匯款|繳(?:交)?(?:信用卡|卡費)|信用卡.*(?:繳款|還款|帳單)|卡費/;
+const transferHint = '自己的帳戶互轉、已記過的刷卡消費都不用再記。若是新消費，請改填實際用途和金額。';
+function journalParse(raw, date) {
+  const text = raw.trim();
+  if (ledgerTransfer.test(text)) return {error:transferHint};
+  const hit = text.match(/^(今天|昨天|前天)?\s*([\p{L} ]{1,40}?)\s*(?:NT\$|\$)?\s*([1-9]\d{0,9}|[1-9]\d{0,2}(?:,\d{3}){1,3})\s*元?$/iu);
+  if (!hit) return {error:'請輸入一筆用途和整數金額，例如「早餐 65」。其他記法可用下方表單。'};
+  const [,when,topic,digits] = hit, amount=Number(digits.replaceAll(',','')), note=topic.trim();
+  if(!note || /[零一二三四五六七八九十百千萬]月|[零一二三四五六七八九十百千萬]日/.test(note) || amount>1e9 || /昨天|今天|前天|明天|上週|上月|星期|禮拜|上個月|週[一二三四五六日]/.test(note)) return {error:'請改用表單確認日期和金額。'};
+  const investment=/^(?:投入投資|投資|投資買入)$/.test(note), dividend=/^(?:配息|股息|投資流入)$/.test(note);
+  const income=/薪水|薪資|月薪|本薪|收入|獎金|年終|兼職|接案|外快/.test(note);
+  const expense=journalCategory('expense',note)!=='其他支出'||/^支出/.test(note);
+  if(!investment&&!dividend&&(income===expense || /退款|退費|借款|還款|投資|股息|配息|股票|賣出|買入|折扣|未收|未付/.test(note)))
+    return {error:'無法確認收支類型。請用下方表單選擇類型、日期和金額。'};
+  const type=investment?'investment':dividend?'investment_income':income?'income':'expense';
+  const day=when ? new Date(Date.parse(journalToday()+'T12:00:00Z')-({今天:0,昨天:1,前天:2}[when]*86400000)).toISOString().slice(0,10) : date;
+  return {type,amount,note,category:investment?'投資買入':dividend?(note==='投資流入'?'投資流入':'投資配息'):journalCategory(type,note),date:day};
+}
+// One month at a time. The brief overview and the paged list have separate lifetimes.
+const monthKinds={expense:'支出',income:'收入',investment:'投資',investment_income:'投資流入'};
+function monthProgress(checked,total) {
+  const pct=checked&&checked*100<total?'&lt;1':total?Math.floor(checked*100/total):0;
+  return `<div class="ml-progress ${total&&checked===total?'ml-complete':''}">
+    <div><span>${total&&checked===total?'✓ 全月已核對':'已核對'} <b>${checked}</b> / ${total} 筆</span><strong>${pct}%</strong></div>
+    <progress aria-label="整月核對進度" value="${checked}" max="${total||1}"></progress>
+  </div>`;
+}
+function journalSteps(s) {
+  return `<section class="journal-steps" aria-label="整月核對">
+    ${monthProgress(s.actual.checkedCount||0,s.actualEntryCount)}
+    <button type="button" class="ml-open" data-month-open>查看全部明細 <span aria-hidden="true">→</span></button>
+  </section>`;
+}
+function monthOptions(values,selected) {
+  return Object.entries(values).map(([value,label])=>`<option value="${escapeHtml(value)}" ${selected===value?'selected':''}>${escapeHtml(label)}</option>`).join('');
+}
+function monthRows(page) {
+  const groups=new Map();
+  for(const item of page.entries){
+    if(!groups.has(item.day))groups.set(item.day,[]);
+    groups.get(item.day).push(item);
   }
-  form.addEventListener('input', () => {delete form.dataset.requestId;});
-  q('#cancelLedgerEdit').onclick = () => {
-    form.reset();
-    delete form.dataset.entryId;
-    delete form.dataset.requestId;
-    form.querySelector('button[type="submit"]').textContent = '記一筆';
-    q('#cancelLedgerEdit').hidden = true;
+  const weekdays='日一二三四五六';
+  return Array.from(groups,([day,entries])=>{
+    const d=page.dates[day],date=new Date(day+'T12:00:00+08:00');
+    const caption=`${Number(day.slice(5,7))} 月 ${Number(day.slice(8))} 日 · 週${weekdays[date.getUTCDay()]}`;
+    const totals=[['流入',d.income+d.investment_income],['支出',d.expense],['投資',d.investment]].filter(([,n])=>n>0)
+      .map(([label,n])=>label+' '+formatMoney(n)).join('　');
+    return `<section class="ml-day"><header><h3>${caption}</h3><span>整日 ${d.count} 筆</span></header>
+      <p>${totals}</p>
+      <ul>${entries.map(item=>{
+        const category=canonicalLedgerCategory(item.type,item.category);
+        const caption=item.note||item.ticker||category;
+        const chars=Array.from(caption);
+        const subject=chars.length>22
+          ? `<details class="ml-note"><summary><strong>${escapeHtml(chars.slice(0,16).join(''))}…</strong></summary><div>${escapeHtml(caption)}</div></details>`
+          : `<strong>${escapeHtml(caption)}</strong>`;
+        const extra=[monthKinds[item.type],category!==caption?category:'',item.ticker&&item.ticker!==caption?item.ticker:''].filter(Boolean).join(' · ');
+        const safe=escapeHtml(item.id),label=escapeHtml(day+' '+caption+' '+formatMoney(item.amount));
+        return `<li class="ml-item ${item.checked?'is-checked':''}" data-row="${safe}">
+          <label class="ml-tick"><input type="checkbox" data-mark="${safe}" aria-label="核對 ${label}" ${item.checked?'checked':''}><span aria-hidden="true">✓</span></label>
+          <div class="ml-desc">${subject}<small>${escapeHtml(extra)}${item.checked?' · 已核對':''}</small></div>
+          <div class="ml-money"><strong class="${['income','investment_income'].includes(item.type)?'ml-positive':''}">${lineEntrySignedAmount(item)}</strong>
+          <button type="button" data-modify="${safe}" aria-label="修改 ${label}">修改</button></div>
+        </li>`;
+      }).join('')}</ul></section>`;
+  }).join('');
+}
+
+function openMonthLedger(trigger) {
+  if(ledgerBusy||document.querySelector('#monthLedger'))return;
+  const {monthKey:month}=dashboardSnapshot(),owner=financialOwner();
+  if(!owner)return;
+  const dlg=document.createElement('dialog');
+  dlg.id='monthLedger';dlg.className='ml-dialog';dlg.setAttribute('aria-labelledby','mlTitle');
+  dlg.innerHTML=`<div class="ml-shell">
+    <header class="ml-top"><div><small>${escapeHtml(month.replace('-',' 年 '))} 月</small><h2 id="mlTitle">整月明細</h2></div>
+      <button type="button" id="mlClose" aria-label="關閉整月明細" autofocus>關閉</button></header>
+    <div class="ml-controls">
+      <div id="mlProgress"></div>
+      <div class="ml-find"><label class="ml-search">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <input id="mlQuery" type="search" aria-label="搜尋用途、備註或金額" placeholder="搜尋用途、備註或金額" maxlength="120" autocomplete="off"></label>
+        <button type="button" id="mlPending" aria-pressed="false">待核對</button></div>
+      <div class="ml-filter"><select id="mlKind" aria-label="收支類型">${monthOptions({'':'全部收支',...monthKinds},'')}</select>
+        <select id="mlCategory" aria-label="分類"><option value="">全部分類</option></select>
+        <select id="mlOrder" aria-label="日期排序"><option value="new">最新優先</option><option value="old">最早優先</option></select>
+      </div>
+    </div>
+    <div class="ml-feedback"><span id="mlStatus" role="status" aria-live="polite"></span><button type="button" id="mlReset" hidden>清除篩選</button>
+      <button type="button" id="mlRetry" hidden>重新讀取</button></div>
+    <div id="mlList" tabindex="0" role="region" aria-label="當月帳目"></div>
+    <footer class="ml-pages"><button id="mlPrev" type="button">上一頁</button>
+      <select id="mlPage" aria-label="跳至指定頁"></select><button id="mlNext" type="button">下一頁</button>
+    </footer>
+    <div class="ml-editor" hidden></div></div>`;
+  document.body.append(dlg);
+  const find=sel=>dlg.querySelector(sel);
+  const status=find('#mlStatus'),list=find('#mlList'),retry=find('#mlRetry'),editor=find('.ml-editor');
+  const query=find('#mlQuery'),kind=find('#mlKind'),cat=find('#mlCategory'),order=find('#mlOrder'),pending=find('#mlPending');
+  const clear=find('#mlReset'),pages=find('#mlPage'),prev=find('#mlPrev'),next=find('#mlNext');
+  let generation=0, data=null, busy=false, timer, refreshNeeded=false, lastTarget=null, loading=false;
+  const current=()=>dlg.isConnected&&owner===financialOwner()&&month===dashboardSnapshot().monthKey;
+  const filtered=()=>!!(query.value.trim()||kind.value||cat.value||pending.getAttribute('aria-pressed')==='true');
+  const get=id=>data?.entries.find(e=>e.id===id);
+  function disableWhileSaving(value){
+    busy=value;
+    dlg.querySelectorAll('button,select,input').forEach(el=>el.disabled=value);
+    if(!value&&data)paging();
+  }
+  function paging(){
+    const count=Math.max(1,Math.ceil(data.matched/data.limit)),index=Math.floor(data.offset/data.limit);
+    prev.disabled=!index;next.disabled=index+1>=count;
+    pages.innerHTML=Array.from({length:count},(_,i)=>`<option value="${i}" ${i===index?'selected':''}>第 ${i+1} / ${count} 頁</option>`).join('');
+    pages.disabled=count===1;
+  }
+  function resetEdit(){
+    editor.hidden=true;editor.replaceChildren();dlg.classList.remove('ml-editing');
+    find('#mlTitle').textContent='整月明細';find('#mlClose').textContent='關閉';
+    find('#mlClose').setAttribute('aria-label','關閉整月明細');
+  }
+  function returnFocus(){
+    const target=lastTarget&&Array.from(list.querySelectorAll('[data-modify]')).find(el=>el.dataset.modify===lastTarget);
+    (target||list).focus({preventScroll:true});
+  }
+  function cancelEdit(){
+    if(busy)return;
+    if(editor.dataset.dirty==='yes'&&!window.confirm('放棄尚未儲存的修改？'))return;
+    resetEdit();returnFocus();
+  }
+  async function load(offset=0,options={}){
+    clearTimeout(timer);
+    const seq=++generation;
+    const y=options.keep?list.scrollTop:0;
+    const args={month,search:query.value.trim(),type:kind.value,category:cat.value,unchecked:pending.getAttribute('aria-pressed')==='true',
+      oldest:order.value==='old',offset,limit:40,revision:options.paging?data?.revision:undefined};
+    loading=true;list.setAttribute('aria-busy','true');list.inert=true;retry.hidden=true;
+    status.textContent='讀取中…';prev.disabled=true;next.disabled=true;pages.disabled=true;
+    try{
+      const response=await apiRequest('/api/ledger/month',{method:'POST',body:JSON.stringify(args)});
+      if(seq!==generation||!current())return;
+      data=response.page;
+      if(data.month!==month)throw Error('月份不符，請重新讀取。');
+      const categories=new Set([...data.categories,cat.value].filter(Boolean));
+      const chosen=cat.value;
+      cat.innerHTML='<option value="">全部分類</option>'+Array.from(categories,v=>`<option>${escapeHtml(v)}</option>`).join('');
+      cat.value=chosen;
+      const summary=state.reportMeta.lineSummary;
+      if(summary&&summary.month===month){
+        if((summary.checkedCount||0)!==data.checked||dashboardSnapshot().actualEntryCount!==data.total)refreshNeeded=true;
+        summary.checkedCount=data.checked;
+      }
+      find('#mlProgress').innerHTML=monthProgress(data.checked,data.total);
+      const allDone=data.checked===data.total&&data.total>0;
+      const noRows=!data.total?'這個月還沒有紀錄。':allDone&&args.unchecked?'這個月的帳目都核對好了。':'沒有符合的紀錄，試著調整篩選條件。';
+      list.innerHTML=monthRows(data)||`<p class="ml-empty">${noRows}</p>`;
+      list.inert=false;list.scrollTop=y;
+      clear.hidden=!filtered();
+      status.textContent=(options.message?options.message+'　':'')+(filtered()?'符合 ':'共 ')+data.matched+' 筆';
+      paging();
+      if(options.focus)list.focus({preventScroll:true});
+      if(options.restore){
+        const controls=[...list.querySelectorAll('[data-mark]')];
+        const el=controls.find(b=>b.dataset.mark===options.restore)||controls[Math.min(controls.length-1,options.index)]||list;
+        el.focus({preventScroll:true});
+      }
+    }catch(err){
+      if(seq!==generation||!current())return;
+      list.replaceChildren();list.inert=false;data=null;
+      retry.hidden=false;clear.hidden=!filtered();status.textContent=(options.message?options.message+'　':'')+(err.status===409?err.message:'明細讀取失敗，請重試。');
+    }finally{
+      if(seq===generation){loading=false;list.removeAttribute('aria-busy')}
+    }
+  }
+  function filtersChanged(){
+    if(busy)return;
+    load();
+  }
+  query.oninput=()=>{
+    clearTimeout(timer);++generation;loading=true;list.inert=true;
+    prev.disabled=true;next.disabled=true;pages.disabled=true;
+    timer=setTimeout(filtersChanged,220);
   };
-  form.addEventListener('submit', saveQuickLedgerEntry);
-  root.querySelectorAll('[data-edit-entry]').forEach(button => button.onclick = () => editQuickLedgerEntry(button.dataset.editEntry));
-  root.querySelectorAll('[data-delete-entry]').forEach(button => button.onclick = () => deleteQuickLedgerEntry(button.dataset.deleteEntry));
+  query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();filtersChanged()}};
+  kind.onchange=cat.onchange=order.onchange=filtersChanged;
+  pending.onclick=()=>{pending.setAttribute('aria-pressed',String(pending.getAttribute('aria-pressed')!=='true'));filtersChanged()};
+  clear.onclick=()=>{query.value=kind.value=cat.value='';pending.setAttribute('aria-pressed','false');load();query.focus()};
+  retry.onclick=()=>load(data?.offset||0,{focus:true});
+  pages.onchange=()=>load(Number(pages.value)*data.limit,{paging:true,focus:true});
+  next.onclick=()=>load(data.offset+data.limit,{paging:true,focus:true});
+  prev.onclick=()=>load(data.offset-data.limit,{paging:true,focus:true});
+  function leave(){
+    if(busy)return;
+    if(!editor.hidden){cancelEdit();return}
+    dlg.close();
+  }
+  find('#mlClose').onclick=leave;
+  dlg.oncancel=e=>{e.preventDefault();leave()};
+  dlg.onclose=()=>{
+    ++generation;clearTimeout(timer);dlg.remove();
+    if(owner!==financialOwner())return;
+    const restoreFocus=()=>{
+      if(document.activeElement!==document.body)return;
+      const el=trigger?.isConnected?trigger:Array.from(document.querySelectorAll('[data-month-open]')).find(b=>b.getClientRects().length);
+      el?.focus({preventScroll:true});
+    };
+    restoreFocus();
+    if(refreshNeeded)refreshLineSummary({silent:true,month}).then(ok=>{
+      if(owner!==financialOwner())return;
+      if(!ok)showToast('明細已異動，請更新總覽。');
+      restoreFocus();
+    });
+  };
+
+
+  dlg.invalidate=()=>{if(!current()){refreshNeeded=false;dlg.close()}};
+  async function save(item,action,patch,options){
+    if(busy||loading||!current())return;
+    const path='/api/ledger/'+encodeURIComponent(item.id);
+    const version=item.updatedAt;
+    const alert=editor.hidden?status:find('#mlWarning');
+    alert.textContent='儲存中…';
+    retry.hidden=true;
+    disableWhileSaving(true);
+    try{
+      if(action==='delete')await apiRequest(path+'?version='+encodeURIComponent(version),{method:'DELETE'});
+      else if(action==='mark')await apiRequest(path+'/checked',{method:'PATCH',body:JSON.stringify({checked:!item.checked,version})});
+      else await apiRequest(path,{method:'PATCH',body:JSON.stringify({patch,version})});
+    }catch(error){
+      if(!current())return;
+      disableWhileSaving(false);
+      const stale=[404,409].includes(error.status);
+      refreshNeeded=true;
+      alert.textContent=stale?'這筆紀錄已變更，請重新讀取。':'未能確認儲存結果，請先重新讀取。';
+      retry.hidden=false;
+      if(!editor.hidden)find('#mlReload').hidden=false;
+      return;
+    }
+    if(!current())return;
+    refreshNeeded=true;
+    disableWhileSaving(false);
+    resetEdit();
+    await load(data.offset,{keep:true,...options});
+  }
+  list.addEventListener('change',e=>{
+    const box=e.target.closest('[data-mark]');
+    const item=box&&get(box.dataset.mark);
+    if(!item)return;
+    box.checked=item.checked;
+    const index=Array.from(list.querySelectorAll('[data-mark]')).indexOf(box);
+    save(item,'mark',null,{restore:item.id,index,message:item.checked?'已取消核對':'已核對 1 筆'});
+  });
+  list.onclick=e=>{
+    const btn=e.target.closest('[data-modify]');
+    const item=btn&&get(btn.dataset.modify);
+    if(!item||busy||loading)return;
+    lastTarget=item.id;
+    dlg.classList.add('ml-editing');
+    find('#mlTitle').textContent='修改紀錄';
+    find('#mlClose').textContent='取消';
+    find('#mlClose').setAttribute('aria-label','取消修改');
+    editor.hidden=false;editor.dataset.dirty='';
+    editor.innerHTML=`<form id="mlForm">
+      <div class="ml-pair"><label>類型<select name="type">${monthOptions(monthKinds,item.type)}</select></label>
+        <label>分類<select name="category"></select></label></div>
+      <label>金額（元）<input name="amount" type="number" inputmode="numeric" required min="1" max="1000000000" step="1" value="${item.amount}"></label>
+      <label>日期<input name="date" type="date" required min="1000-01-01" max="9999-12-31" value="${item.day}"></label>
+      <label>用途或備註<input name="note" maxlength="300" value="${escapeHtml(item.note||'')}"></label>
+      ${item.ticker?`<small>標的 ${escapeHtml(item.ticker)}，變更類型會移除標的。</small>`:''}
+      ${item.checked?'<small>修改後，請重新核對這一筆。</small>':''}
+      <span role="alert" id="mlWarning"></span>
+      <button type="button" id="mlReload" hidden>放棄修改並重新讀取</button>
+      <div class="ml-actions"><button type="button" id="mlDelete">刪除這筆</button><button type="submit">儲存修改</button></div>
+    </form>`;
+    const form=find('#mlForm'),field=name=>form.elements.namedItem(name);
+    const setCategories=()=>{
+      const type=field('type').value,selected=type===item.type?canonicalLedgerCategory(type,item.category):'';
+      const labels=[...new Set([...(ledgerCategoryOptions[type]||[]),selected].filter(Boolean))];
+      field('category').innerHTML=monthOptions(Object.fromEntries(labels.map(v=>[v,v])),selected);
+      field('category').parentElement.hidden=!ledgerCategoryOptions[type];
+    };
+    setCategories();
+    field('type').onchange=setCategories;
+    form.oninput=()=>{editor.dataset.dirty='yes'};
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const type=field('type').value, day=field('date').value;
+      const patch={type,amount:Number(field('amount').value),note:field('note').value.trim(),
+        category:ledgerCategoryOptions[type]?field('category').value:type===item.type?item.category:null};
+      if(day!==item.day)patch.occurredAt=day+'T12:00:00+08:00';
+      if(type!==item.type)patch.ticker=null;
+      const target=day.slice(0,7);
+      save(item,'edit',patch,{focus:true,message:target!==month?'已移至 '+target:'已更新紀錄'});
+    };
+    find('#mlReload').onclick=()=>{resetEdit();load(0,{focus:true})};
+    find('#mlDelete').onclick=()=>{
+      if(window.confirm(`確定刪除 ${item.day}「${item.note||item.ticker||item.category||monthKinds[item.type]}」${formatMoney(item.amount)}？刪除後無法復原。`))
+        save(item,'delete',null,{focus:true,message:'已刪除 1 筆'});
+    };
+    editor.scrollTop=0;
+    field('type').focus({preventScroll:true});
+  };
+  dlg.showModal();
+  load();
+}
+document.addEventListener('click',event=>{
+  const trigger=event.target.closest('[data-month-open]');
+  if(trigger)openMonthLedger(trigger);
+});
+
+
+function ledgerReceiptHtml(s) {
+  const receipt=ledgerReceipt;
+  if(!receipt || receipt.key!==journalKey(s)) return '';
+  const current=s.recentEntries.find(e=>e.id===receipt.id);
+  const canUndo=current && current.amount===receipt.amount && current.updatedAt===receipt.updatedAt;
+  return `<div class="journal-receipt" role="status"><span>${escapeHtml(receipt.message)}</span>
+    ${canUndo?'<button type="button" data-undo-entry>撤銷新增</button>':''}
+    ${receipt.retry?'<button type="button" data-retry-ledger>更新帳本</button>':''}</div>`;
+}
+function renderDashboard() {
+  q('#monthLedger')?.invalidate?.();
+  const root=q('#dashboardContent');
+  if(!root) return;
+  const s=dashboardSnapshot(), today=journalToday(), day=today.startsWith(s.monthKey)?today:s.monthKey+'-01';
+  const old=q('#quickLedgerForm');
+  const same=root.dataset.renderedMonth===s.monthKey && root.dataset.ledgerOwner===String(financialOwner());
+  const draft=old&&same ? Object.fromEntries(new FormData(old)) : null;
+  const edit=draft&&old.dataset.entryId;
+  const manual=!!(draft&&old.querySelector('details').open);
+  const categoriesOpen=same&&root.querySelector('.journal-categories')?.open;
+  const active=old?.contains(document.activeElement)?document.activeElement:null;
+  const focusedName=active?.name, selection=active?.selectionStart;
+  root.dataset.renderedMonth=s.monthKey;
+  root.dataset.ledgerOwner=String(financialOwner());
+  q('#dashboardTitle').textContent=s.monthKey===today.slice(0,7)?'本月總覽':'收支總覽';
+  root.innerHTML=`
+    <div class="journal-main">
+      ${reportCashflowSummaryHtml(true)}
+      <section id="dashboardRecentEntries" aria-labelledby="dashboardRecentTitle">
+        <h3 id="dashboardRecentTitle">記一筆</h3>
+        <form id="quickLedgerForm" novalidate>
+          <div class="journal-fast">
+            <label for="ledgerSentence">輸入用途和金額</label>
+            <div><input id="ledgerSentence" name="sentence" maxlength="100" enterkeyhint="send" placeholder="例如：早餐 65" aria-describedby="ledgerPreview" autocomplete="off">
+            <button type="submit" class="primary-button">記下</button></div>
+            <small id="ledgerPreview" aria-live="polite"></small>
+          </div>
+          <details class="journal-manual">
+            <summary>逐欄填寫或補登</summary>
+            <div class="journal-fields">
+              <label>類型<select name="type"><option value="expense">生活支出</option><option value="income">收入</option><option value="investment">投入投資</option><option value="investment_income">投資流入</option></select></label>
+              <label>金額<input name="amount" type="number" min="1" max="1000000000" step="1" required inputmode="numeric" placeholder="0"></label>
+              <label class="journal-note">用途或備註<input name="note" maxlength="200" placeholder="例如：午餐"></label>
+              <label>日期<input name="date" type="date" required value="${day}"></label>
+              <label>分類<select name="category"></select></label>
+              <button type="submit" class="primary-button">記一筆</button>
+              <button type="button" id="cancelLedgerEdit" class="text-link-button" hidden>取消修改</button>
+            </div>
+          </details>
+          <p id="quickLedgerStatus" role="status" aria-live="polite"></p>
+        </form>
+        ${ledgerReceiptHtml(s)}
+        <button type="button" class="journal-jump" data-month-open>查看全部明細 · 已核對 ${s.actual.checkedCount||0} / ${s.actualEntryCount} 筆 →</button>
+      </section>
+      <section class="journal-history"><div class="journal-row"><h3>最近明細</h3><button type="button" class="ml-link" data-month-open>查看全部 ${s.actualEntryCount} 筆 →</button></div>
+        ${s.hasActualEntries?`<ul class="journal-lines">${s.recentEntries.map(e=>{
+          const date=new Date(e.occurredAt).toLocaleDateString('zh-TW',{timeZone:'Asia/Taipei',month:'numeric',day:'numeric'});
+          const category=canonicalLedgerCategory(e.type,e.category), title=e.note||e.ticker||category;
+          const id=escapeHtml(e.id), safe=escapeHtml(title);
+          const kind={expense:'支出',income:'收入',investment:'投入投資',investment_income:'投資流入'}[e.type];
+          return `<li><div><strong>${safe}</strong><small>${date} · ${kind}${category!==title&&category!=='未分類'?' · '+escapeHtml(category):''}</small></div>
+            <b class="${['income','investment_income'].includes(e.type)?'inflow':''}">${lineEntrySignedAmount(e)}</b>
+            <div class="journal-actions"><button type="button" data-edit-entry="${id}" aria-label="修改 ${date} ${safe}">修改</button><button type="button" data-delete-entry="${id}" aria-label="刪除 ${date} ${safe}">刪除</button></div></li>`;
+        }).join('')}</ul>`:'<p>還沒有紀錄。試著記下今天第一筆收支。</p>'}
+      </section>
+    </div>
+    <aside class="journal-side" aria-label="月份與分析">
+      ${journalSteps(s)}
+      ${s.hasActualEntries?`<details class="journal-categories" ${categoriesOpen?'open':''}><summary>支出分類與明細</summary>${expenseCategoryOverviewHtml(s.actual)}${ledgerBreakdownHtml(s.actual)}</details>`:''}
+      ${monthCloseSummaryHtml()}
+      <div class="dashboard-secondary-actions"><button class="text-link-button" data-goto="inputView" data-focus-section="householdCashflowSection" type="button">我的資料</button><button class="text-link-button" data-goto="freeReportView" data-member-nav="report" type="button">我的報告</button></div>
+    </aside>`;
+  planning.dashboard();
+  q('#dashboardPeriod').innerHTML=`<label class="month-picker"><input aria-label="查看月份" type="month" id="summaryMonth" value="${escapeHtml(s.monthKey)}"></label>`;
+  const form=q('#quickLedgerForm'), fields=form.elements, details=form.querySelector('details');
+  const sentence=fields.namedItem('sentence'), category=fields.namedItem('category');
+  const status=q('#quickLedgerStatus');
+  const setCategories=(value='')=>{
+    const type=fields.namedItem('type').value, list=ledgerCategoryOptions[type]||[];
+    category.innerHTML='<option value="">自動分類</option>'+[...new Set([...list,value])].filter(Boolean).map(v=>`<option>${escapeHtml(v)}</option>`).join('');
+    category.value=value; category.parentElement.hidden=!list.length;
+  };
+  const preview=()=>{
+    const raw=sentence.value.trim(), x=journalParse(raw,day);
+    q('#ledgerPreview').textContent=!raw?`${day} · 試試「薪水 38000」或「昨天捷運 40」`:x.error||`${x.date} · ${({income:'收入',expense:'支出',investment:'投入',investment_income:'流入'})[x.type]} · ${x.category} ${formatMoney(x.amount)}`;
+    const hint=journalCategory(fields.namedItem('type').value,fields.namedItem('note').value);
+    category.options[0].textContent='自動 · '+hint;
+  };
+  function mode(){
+    const editing=!!form.dataset.entryId;
+    if(editing)details.open=true;
+    form.querySelector('.journal-fast').hidden=details.open;
+    sentence.disabled=details.open;
+    details.querySelector('summary').textContent=editing?'正在修改 · 請確認金額與日期':details.open?'改用一句話記帳':'逐欄填寫或補登';
+    details.querySelector('[type=submit]').textContent=editing?'儲存修改':'記一筆';
+    q('#dashboardRecentTitle').textContent=editing?'修改這筆紀錄':'記一筆';
+    q('#cancelLedgerEdit').hidden=!editing;
+    form.querySelectorAll('[type=submit]').forEach(b=>b.disabled=ledgerBusy);
+  }
+  if(draft){
+    for(const [name,v] of Object.entries(draft))if(name!=='category')fields.namedItem(name).value=v;
+    sentence.value=old.elements.namedItem('sentence').value;
+    if(old.dataset.requestId)form.dataset.requestId=old.dataset.requestId;
+    if(old.dataset.entryVersion)form.dataset.entryVersion=old.dataset.entryVersion;
+    if(edit)form.dataset.entryId=edit;
+    status.textContent=old.querySelector('[role=status]').textContent;
+    details.open=manual;
+  }
+  setCategories(draft?.category);mode();preview();
+  if(draft&&focusedName){
+    const el=fields.namedItem(focusedName);el.focus({preventScroll:true});
+    if(selection!=null)el.setSelectionRange(selection,selection);
+  }
+  details.ontoggle=()=>{mode();if(details.open)status.textContent='';};
+  details.querySelector('summary').onclick=e=>{if(form.dataset.entryId)e.preventDefault();};
+  form.oninput=e=>{delete form.dataset.requestId;status.textContent='';if(e.target.name==='type')setCategories();preview();};
+  form.onsubmit=e=>saveQuickLedgerEntry(e,day);
+  function reset(){
+    delete form.dataset.entryId;delete form.dataset.entryVersion;delete form.dataset.requestId;form.reset();details.open=false;
+    setCategories();status.textContent='';mode();preview();
+  }
+  q('#cancelLedgerEdit').onclick=()=>{reset();sentence.focus()};
+  root.querySelectorAll('[data-edit-entry]').forEach(b=>b.onclick=()=>{
+    if(ledgerBusy)return;
+    if((form.dataset.entryId||sentence.value||fields.namedItem('amount').value||fields.namedItem('note').value)&&!window.confirm('放棄尚未儲存的輸入，改為修改這筆？'))return;
+    const e=s.recentEntries.find(x=>x.id===b.dataset.editEntry);
+    if(!e)return;
+    reset();form.dataset.entryId=e.id;form.dataset.entryVersion=e.updatedAt||'';
+    fields.namedItem('type').value=e.type;fields.namedItem('amount').value=e.amount;fields.namedItem('note').value=e.note||'';
+    fields.namedItem('date').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date(e.occurredAt));
+    setCategories(e.category||'');mode();preview();fields.namedItem('amount').focus();
+  });
+  root.querySelectorAll('[data-delete-entry]').forEach(b=>b.onclick=()=>deleteQuickLedgerEntry(b.dataset.deleteEntry));
+  const undo=root.querySelector('[data-undo-entry]');
+  if(undo) undo.onclick=()=>deleteQuickLedgerEntry(ledgerReceipt.id,true);
+  const retry=root.querySelector('[data-retry-ledger]');
+  if(retry)retry.onclick=async()=>{if(await refreshLineSummary({month:ledgerReceipt.target,silent:true})){ledgerReceipt=null;renderDashboard();}};
+  q('#summaryMonth').onchange=async e=>{
+    const target=e.target.value;
+    if((form.dataset.entryId||sentence.value||fields.namedItem('amount').value||fields.namedItem('note').value)&&!window.confirm('切換月份會清除尚未儲存的輸入，確定切換？')){e.target.value=s.monthKey;return;}
+    if(!target||ledgerBusy||!await refreshLineSummary({month:target,silent:true})){
+      e.target.value=s.monthKey;if(target)showToast('月份未切換，請再試一次。');
+    }
+  };
   bindGotoButtons();
 }
+
 
 function monthCloseSummaryHtml() {
   const summary = state.reportMeta?.lineSummary;
@@ -1914,55 +2325,80 @@ function monthCloseSummaryHtml() {
   const hasData = month.hasData ?? Object.values(month.counts || {}).some(n => n > 0);
   const hasInflow = Number(month.counts?.income || 0) + Number(month.counts?.investment_income || 0) > 0;
   const conclusion = !hasData ? '這個月尚無記錄。' : !hasInflow ? '補上收入，查看月結。' : `這個月${month.remaining < 0 ? '流出超過流入' : '留下'} ${formatMoney(Math.abs(month.remaining))}。`;
-  return `<section class="month-close-summary" aria-label="月結摘要"><h3>${escapeHtml(month.month)} 月結</h3><p class="month-close-conclusion">${conclusion}</p><small>依目前記錄，補帳後自動更新。</small><button type="button" class="text-link-button" data-close-month="${escapeHtml(month.month)}">查看這個月</button></section>`;
+  return `<section class="month-close-summary" aria-label="月結摘要"><h3>${escapeHtml(month.month)} 月結</h3><p class="month-close-conclusion">${conclusion}</p><small>依目前記錄，補帳後自動更新。</small><button type="button" class="text-link-button" data-close-month="${escapeHtml(month.month)}">查看 ${Number(month.month.slice(5))} 月明細</button></section>`;
 }
 
-async function saveQuickLedgerEntry(event) {
+async function finishLedgerChange(s,target,message,entry) {
+  const refreshed=await refreshLineSummary({silent:true,month:target});
+  const now=dashboardSnapshot();
+  if(journalKey(now)!==journalKey(s)&&now.monthKey!==target){ledgerBusy=false;renderDashboard();return;}
+  if(!refreshed)ledgerReceipt={key:journalKey(now),message:message+'。摘要尚未更新，請勿重送。',target,retry:true};
+  else ledgerReceipt={key:journalKey(now),message,id:entry?.id,amount:entry?.amount,updatedAt:now.recentEntries.find(e=>e.id===entry?.id)?.updatedAt};
+  ledgerBusy=false;
+  renderDashboard();
+  const receipt=q('.journal-receipt');
+  if(receipt){
+    receipt.tabIndex=-1;
+    receipt.focus({preventScroll:true});
+    receipt.scrollIntoView({block:'nearest',behavior:'instant'});
+    if(!matchMedia('(prefers-reduced-motion: reduce)').matches)receipt.animate([{opacity:.35,transform:'translateY(5px)'},{opacity:1,transform:'none'}],{duration:280});
+  }
+}
+async function saveQuickLedgerEntry(event,day) {
   event.preventDefault();
-  const form = event.currentTarget, button = form.querySelector('button[type="submit"]');
-  const values = new FormData(form), status = q('#quickLedgerStatus');
-  button.disabled = true;
-  try {
-    form.dataset.requestId ||= crypto.randomUUID();
-    const entry = {
-      type: values.get('type'), amount: Number(values.get('amount')),
-      note: values.get('note'), occurredAt: values.get('date') + 'T12:00:00+08:00'
-    };
-    const editingId = form.dataset.entryId;
-    const url = editingId ? '/api/ledger/' + encodeURIComponent(editingId) : '/api/ledger';
-    await apiRequest(url, {
-      method: editingId ? 'PATCH' : 'POST',
-      body: JSON.stringify(editingId ? {patch:entry} : {...entry,requestId:form.dataset.requestId})
-    });
-    form.reset();
-    delete form.dataset.entryId;
-    delete form.dataset.requestId;
-    await refreshLineSummary({silent:true,month:String(values.get('date')).slice(0,7)});
-    showToast(editingId ? '記帳已更新' : '已記下這筆收支');
-  } catch(error) {status.textContent=error.message;button.disabled=false;}
+  if(ledgerBusy)return;
+  const form=event.currentTarget, manual=form.querySelector('details').open;
+  const values=new FormData(form), status=q('#quickLedgerStatus'), editing=form.dataset.entryId;
+  const s=dashboardSnapshot();
+  let x;
+  if(manual){
+    const {type,note,amount,date,category}=Object.fromEntries(values);
+    if(!form.reportValidity())return;
+    if(ledgerTransfer.test(note)&&!window.confirm(transferHint+' 確定這是一筆尚未記過的收支？'))return;
+    x={type,note,date,amount:Number(amount),category:category||(!ledgerCategoryOptions[type]?null:journalCategory(type,note))};
+  }else{
+    x=journalParse(values.get('sentence')||'',day);
+    if(x.error){status.textContent=x.error;q('#ledgerSentence').focus();return;}
+  }
+  const {date,...entry}=x;
+  entry.occurredAt=date+'T12:00:00+08:00';
+  const original=s.recentEntries.find(e=>e.id===editing);
+  if(editing&&(!original||(original.updatedAt||'')!==(form.dataset.entryVersion||''))){status.textContent='這筆紀錄已變更，請重新選取明細。';return;}
+  if(original&&original.type!==entry.type)entry.ticker=null;
+  if(original && original.type===entry.type && !ledgerCategoryOptions[entry.type])entry.category=original.category;
+  form.dataset.requestId ||= crypto.randomUUID();
+  const requestId=form.dataset.requestId;
+  ledgerBusy=true;
+  form.querySelectorAll('button').forEach(b=>b.disabled=true);
+  const url=editing?'/api/ledger/'+encodeURIComponent(editing):'/api/ledger';
+  try{
+    const result=await apiRequest(url,{method:editing?'PATCH':'POST',body:JSON.stringify(editing?{patch:entry,version:original.updatedAt}:{...entry,requestId})});
+    const current=q('#quickLedgerForm');
+    if(current.dataset.requestId===requestId){
+      current.reset();current.querySelector('details').open=false;delete current.dataset.entryVersion;
+      delete current.dataset.requestId;delete current.dataset.entryId;
+      current.querySelector('[role=status]').textContent='';
+    }
+    const label=entry.note||entry.category||({investment:'投入投資',investment_income:'投資流入'}[entry.type]);
+    await finishLedgerChange(s,date.slice(0,7),`✓ ${editing?'已更新':'已記下'} ${label} ${formatMoney(entry.amount)}`,editing?null:result.entry);
+  }catch(error){
+    ledgerBusy=false;
+    q('#quickLedgerStatus').textContent=error.message+'，請先核對明細再重試。';
+    q('#quickLedgerForm').querySelectorAll('button').forEach(b=>b.disabled=false);
+  }
+}
+async function deleteQuickLedgerEntry(id,undo=false) {
+  if(ledgerBusy)return;
+  const s=dashboardSnapshot(),entry=s.recentEntries.find(e=>e.id===id);
+  if(!entry||!window.confirm(`確定${undo?'撤銷新增':'刪除'}「${entry.note||entry.category||'此筆'} ${formatMoney(entry.amount)}」？`))return;
+  ledgerBusy=true;
+  try{
+    await apiRequest('/api/ledger/'+encodeURIComponent(id)+'?version='+encodeURIComponent(entry.updatedAt),{method:'DELETE'});
+    if(q('#quickLedgerForm').dataset.entryId===id)q('#cancelLedgerEdit').click();
+    await finishLedgerChange(s,s.monthKey,undo?'已撤銷新增':'已刪除這筆紀錄');
+  }catch(error){ledgerBusy=false;showToast(error.message);}
 }
 
-async function editQuickLedgerEntry(id) {
-  const entry = dashboardSnapshot().recentEntries.find(item => item.id === id);
-  if (!entry) return;
-  const form = q('#quickLedgerForm');
-  form.dataset.entryId = id;
-  form.elements.namedItem('type').value = entry.type;
-  form.elements.namedItem('amount').value = entry.amount;
-  form.elements.namedItem('note').value = entry.note || '';
-  form.elements.namedItem('date').value = new Intl.DateTimeFormat('sv-SE', {
-    timeZone:'Asia/Taipei', year:'numeric', month:'2-digit', day:'2-digit'
-  }).format(new Date(entry.occurredAt));
-  form.querySelector('button[type="submit"]').textContent = '儲存修改';
-  q('#cancelLedgerEdit').hidden = false;
-  form.elements.namedItem('amount').focus();
-}
-
-async function deleteQuickLedgerEntry(id) {
-  if (!window.confirm('確定刪除這筆記帳？')) return;
-  try {await apiRequest('/api/ledger/'+encodeURIComponent(id),{method:'DELETE'});await refreshLineSummary({silent:true});showToast('記帳已刪除');}
-  catch(error) {showToast(error.message);}
-}
 
 function updateProfileInputs() {
   profileFields.forEach((field) => {
@@ -2366,7 +2802,7 @@ function decorateHoldingDependentReport(report) {
 }
 
 function scoreHtml(report) {
-  if (authState.user?.onboardingCompleted && !dashboardSnapshot().hasActualInflow) {
+  if (authState.user?.onboardingCompleted && (!dashboardSnapshot().actual.income || !dashboardSnapshot().actual.expense)) {
     return '<section class="score-panel"><h3>財務摘要</h3><strong class="missing-value" aria-label="尚無足夠記帳資料">—</strong><p>補上收入與支出後查看分析。</p></section>';
   }
   return `
@@ -2379,7 +2815,7 @@ function scoreHtml(report) {
         <div class="metric"><span>本月結餘</span><strong>${formatMoney(investableCashflow(report.profile))}</strong></div>
         <div class="metric"><span>投資年配息估算（已知部分）</span><strong>${formatMoney(annualDividend(report.holdings))}</strong><small>${escapeHtml(yieldCoverageNote(report.holdings))}</small></div>
         <div class="metric"><span>高股息依賴</span><strong>${pct(report.highDividendRatio)}</strong></div>
-        <div class="metric"><span>退休缺口</span><strong>${premiumData ? formatMoney(report.gap.gap) : "需完整規劃"}</strong></div>
+        <div class="metric"><span>${state.simulationYears} 年後的退休缺口</span><strong>${premiumData ? formatMoney(report.gap.gap) : "見未來規劃"}</strong></div>
       </div>
     </section>
   `;
@@ -2580,21 +3016,52 @@ function trustSourceHtml() {
   `;
 }
 
-function reportCashflowSummaryHtml() {
-  const snapshot = dashboardSnapshot(), cashflow = snapshot.actual;
-  const value = amount => snapshot.hasActualEntries ? formatMoney(amount) : '—';
-  return `<section class="report-cashflow-summary" data-report-block="cashflow">
-    <h3>${escapeHtml(snapshot.monthLabel)}收支</h3>
-    <div class="report-cashflow-grid">
-      <article><span>收入</span><strong>${value(cashflow.income)}</strong></article>
-      <article><span>生活支出</span><strong>${value(cashflow.expense)}</strong></article>
-      <article><span>本月結餘</span><strong>${value(cashflow.remaining)}</strong></article>
+function journalLandscape() {
+  return `<svg aria-hidden="true" class="journal-landscape" viewBox="0 0 240 135" fill="none">
+    <circle cx="153" cy="60" r="28" fill="#f5cb89"/><g stroke="#edcd93" opacity=".45">
+    <circle cx="153" cy="60" r="34"/><circle cx="153" cy="60" r="41" stroke-dasharray="1 5"/></g>
+    <path d="M30 107Q86 63 120 73T180 72Q220 54 240 30V136H30Z" fill="#789c83"/>
+    <path d="M2 128Q59 101 104 98T180 77T240 67V136H2Z" fill="#436f61"/>
+    <path d="M0 135Q72 93 113 111T240 83V135Z" fill="#254f45"/>
+    <g stroke="#ffdfab" stroke-width="1.4" stroke-linecap="round"><path d="M67 41q5-1 8 4q2-6 9-7M93 28q4 0 6 3q3-5 7-5M85 54q3 0 5 3q2-4 5-5"/></g>
+    <path d="M125 136Q183 118 141 110T152 92Q127 100 149 106T152 136" fill="#ecd29c"/>
+    <path fill="#fce2a6" d="M156 93V81l8-9 8 9v12Z"/><path fill="#bb8052" d="M172 93V81l-8-9h15l8 9v12Z"/>
+    <path fill="#1d443b" d="M151 83l13-14h16l12 14h-20l-8-9-8 9Zm11 10v-7h4v7Zm31-2 8-17h-5l8-17 8 17h-5l9 17Zm18 8 12-23h-6l10-25 11 25h-6l10 23Z"/>
+    <g fill="#a4b99c"><circle cx="105" cy="122" r="2"/><circle cx="89" cy="112" r="1.4"/><circle cx="218" cy="113" r="2"/><circle cx="205" cy="119" r="1.5"/></g>
+  </svg>`;
+}
+function reportCashflowSummaryHtml(compact=false) {
+  const s=dashboardSnapshot(), a=s.actual, counts=a.counts;
+  const value=(key,amount)=>Number(counts[key])>0?formatMoney(amount):'—';
+  const total=Number(a.income)+Number(a.investmentIncome);
+  const top=[...(a.expenseCategories||[])].sort((x,y)=>y.amount-x.amount)[0];
+  const previous=a.previousMonthSummary;
+  const delta=previous?.counts?.expense>0 && counts.expense>0 ? a.expense-previous.expense:null;
+  const prompt=!s.hasActualEntries?'記下第一筆，開始整理這個月。':!s.hasActualInflow?'還沒記收入，結餘先留白。':!counts.expense?'目前只有流入或投資紀錄，記得補上生活支出。':
+    a.remaining<0?'流出較多，可以先核對大筆支出。':top?`${escapeHtml(top.category||'其他支出')}占生活支出 ${Math.round(top.amount/a.expense*100)}%，是目前最大類別。`:'可從明細核對本月收支。';
+  const month=s.monthKey.split('-');
+  return `<section class="report-cashflow-summary journal-balance" data-report-block="cashflow" aria-label="${escapeHtml(s.monthLabel)}收支">
+    <div class="journal-scene">
+      ${journalLandscape()}
+      <div class="report-cashflow-grid ${Math.max(a.income,a.expense)>=1000000?'journal-large-grid':''}">
+        <article><span>收入</span><strong>${value('income',a.income)}</strong></article>
+        <article><span>生活支出</span><strong>${value('expense',a.expense)}</strong></article>
+        <article><span>${month[0]} 年 ${Number(month[1])} 月 · ${s.hasActualInflow&&a.remaining<0?'流出超過流入':'結餘'}</span><strong class="${Math.abs(a.remaining)>=1000000?'journal-long':''}">${s.hasActualInflow?formatMoney(a.remaining):'—'}</strong></article>
+      </div>
     </div>
-    ${snapshot.hasActualEntries && (cashflow.investment || cashflow.investmentIncome) ? `<p>投入投資 ${formatMoney(cashflow.investment)} · 投資流入 ${formatMoney(cashflow.investmentIncome)}</p>` : ''}
-    <p>${escapeHtml(dashboardReminders(snapshot)[0].text)}</p>
-    ${snapshot.hasActualEntries ? cashflowCompositionHtml(cashflow, '收支分配') : ''}
+    ${(a.investment||a.investmentIncome)?`<div class="journal-invest">投入投資 ${value('investment',a.investment)}　投資流入 ${value('investment_income',a.investmentIncome)}</div>`:''}
+    <p class="journal-prompt">${prompt}</p>
+    ${compact?'':`<div class="journal-analysis">
+      ${s.hasActualInflow?`<h4>這筆結餘怎麼算？</h4><p>流入 ${formatMoney(total)} − 生活支出 ${formatMoney(a.expense)} − 投資投入 ${formatMoney(a.investment)} ＝ ${formatMoney(a.remaining)}</p>`:''}
+      <small>僅計入已登錄的收支。流入含投資入帳，未記項目顯示「—」，結餘不代表帳戶餘額。</small>
+      ${delta===null?'':`<p>和 ${escapeHtml(previous.month)} 的記錄相比，生活支出${!delta?'相同':(delta>0?'多 ':'少 ')+formatMoney(Math.abs(delta))}。兩個月記錄的天數可能不同。</p>`}
+      ${counts.expense?`<h4>錢花在哪裡？</h4>${(a.expenseCategories||[]).map(c=>`<div class="journal-share"><div>${escapeHtml(c.category||'其他支出')} · ${c.count} 筆<strong>${formatMoney(c.amount)}</strong></div><meter aria-label="${escapeHtml(c.category||'其他支出')}占比" value="${c.amount}" max="${a.expense}"></meter></div>`).join('')}`:''}
+      <button type="button" class="ml-link" data-month-open>查看全部明細 · ${s.actualEntryCount} 筆 →</button>
+      ${s.hasActualInflow?`<details><summary>查看收支分配與比例</summary>${cashflowCompositionHtml(a,'收支分配')}</details>`:''}
+    </div>`}
   </section>`;
 }
+
 
 function missingHoldingCalloutHtml(report) {
   if (hasEnteredHoldings(report.holdings)) return "";
@@ -3198,8 +3665,8 @@ function renderFreeReport() {
     ${workspaceNavHtml("freeReportView")}
     <div class="report-value-sequence">
       <div class="report-value-overview">
-        ${scoreHtml(report)}
         ${reportCashflowSummaryHtml()}
+        <div>${monthCloseSummaryHtml()}${scoreHtml(report)}</div>
       </div>
       ${state.leadProfile.checkType === "stock" ? stockSafetyHtml(report) : ""}
       ${beginnerPrescriptionHtml(report)}
@@ -3214,7 +3681,7 @@ function renderFreeReport() {
       ${trustSourceHtml()}
       <section class="panel">
         <h3>退休缺口方向</h3>
-        <p>${premiumData ? `${state.simulationYears} 年後推估資產 ${formatMoney(report.gap.projected)}，距離目標仍差 ${formatMoney(report.gap.gap)}。` : "退休缺口與長期資產規劃需開通完整功能後試算。"}</p>
+        <p>${premiumData ? `${state.simulationYears} 年後推估資產 ${formatMoney(report.gap.projected)}，距離目標仍差 ${formatMoney(report.gap.gap)}。` : "「未來規劃」可免費查看退休目標與缺口，詳細版可比較不同投入情境。"}</p>
       </section>
       <section class="panel">
         <h3>現金流摘要</h3>
@@ -3242,11 +3709,11 @@ function renderUpgrade() {
   const plans=q('#plans'), renderKey=JSON.stringify([authState.user?.id || null,Boolean(state.paidUnlocked)]);
   if(plans.dataset.renderKey===renderKey && q('#manualPaymentOpen'))return;
   plans.dataset.renderKey=renderKey;
-  q('#upgradeView .section-title p').textContent='一次 NT$300，同一 LINE 帳號持續查看更新的完整報告。';
+  q('#upgradeView .section-title p').textContent='一次 NT$1,500，同一 LINE 帳號持續查看更新的完整報告。';
   q('#plans').innerHTML=`
     <article class="plan-card"><h3>免費報告</h3><strong class="price">NT$0</strong><p>先掌握本月收支與優先調整方向。</p></article>
-    <article class="plan-card highlight"><span class="badge">一次買斷</span><h3>完整報告</h3><strong class="price">NT$300</strong>
-      <p>新增或修改收支、持股後，仍可查看更新的完整報告。</p>
+    <article class="plan-card highlight"><span class="badge">一次買斷</span><h3>完整報告</h3><strong class="price">NT$1,500</strong>
+      <p>包含財務健檢與未來規劃詳細版。新增或修改收支、持股後，仍可查看更新的完整報告。</p>
       <ul class="feature-list"><li>同一 LINE 帳號持續使用，不按次收費</li><li>股票重疊分析、配息壓力測試</li><li>資產模擬、現金流月曆、列印報告</li></ul>
       <button class="primary-button" type="button" id="manualPaymentOpen">${state.paidUnlocked?'開啟完整報告':'查看付款方式與核款進度'}</button></article>
     <section class="panel manual-payment" id="manualPaymentPanel" hidden aria-label="完整報告付款"></section>
@@ -3259,16 +3726,22 @@ function renderUpgrade() {
 async function loadManualPayment() {
   const panel=q('#manualPaymentPanel');if(!panel)return;
   panel.hidden=false;panel.innerHTML='<p role="status">正在確認付款進度…</p>';
-  try { renderManualPayment(await apiRequest('/api/users/me/manual-payment')); }
+  try { renderManualPayment(await apiRequest('/api/users/me/manual-payment?quotedAmount='+fullReportPriceTwd)); }
   catch(e){ panel.innerHTML='<p role="alert">'+escapeHtml(e.message)+'</p><button class="secondary-button" type="button" id="manualRetry">重試</button>';q('#manualRetry').onclick=loadManualPayment; }
 }
 function renderManualPayment(data) {
   const panel=q('#manualPaymentPanel');if(!panel)return;
   const r=data.request,p=data.product;panel.hidden=false;
   if(data.access.fullReport){panel.innerHTML='<h3 tabindex="-1">完整報告已開通</h3><p>不需要再次付款。</p><button class="primary-button" id="manualReport" type="button">查看更新的報告</button>';q('#manualReport').onclick=async()=>{await refreshMemberAccess();refreshReports();goTo('paidReportView');};return;}
+  if (p.amount !== fullReportPriceTwd || p.currency !== 'TWD' || (r && ![300,fullReportPriceTwd].includes(r.amount))) {
+    panel.innerHTML='<p role="alert">價格資料更新中，請重新整理確認金額後再轉帳。</p>';return;
+  }
+  const amount=r && r.status!=='rejected' ? r.amount : p.amount;
+  const quote='NT$'+amount.toLocaleString('en-US');
   const labels={awaiting_payment:'等待付款回報',pending:'核款中',approved:'已核款',rejected:'需要重新核對'};
   panel.innerHTML=`<h3 tabindex="-1">${r?labels[r.status]:'LINE Pay 個人轉帳'}</h3>
-    <ol class="payment-steps" aria-label="付款開通流程"><li>① 轉帳 NT$300</li><li>② 回報付款</li><li>③ 核款後開通</li></ol>
+    ${amount===300?'<p>這筆舊申請保留原價 NT$300，請以回報編號對應的金額為準。</p>':''}
+    <ol class="payment-steps" aria-label="付款開通流程"><li>① 轉帳 ${quote}</li><li>② 回報付款</li><li>③ 核款後開通</li></ol>
     <p>回報後，預計 ${escapeHtml(p.reviewTime)}完成核款與開通。</p>
     ${r?'<p class="payment-reference">回報編號：'+escapeHtml(r.id)+'</p>':''}
     ${r?.status==='pending'?'<p role="status">付款回報已送出，正在等待人工核款。請勿重複轉帳。</p>':''}
@@ -3277,21 +3750,21 @@ function renderManualPayment(data) {
     ${!r||r.status==='rejected'?'<p>付款前請先建立回報編號，將這筆付款綁定目前的 LINE 會員。</p><button class="primary-button" id="manualCreate" type="button">'+(r?'重新建立回報（已付款請勿再轉帳）':'建立付款回報編號')+'</button>':''}
     ${r?.status==='awaiting_payment'?`<div class="payment-transfer"><div><img class="payment-qr" src="./assets/linepay-personal-qr.jpg" alt="LINE Pay 個人轉帳收款 QR Code，收款人 chendino080077" width="482" height="485" />
       <a class="secondary-button cta-link" href="./assets/linepay-personal-qr.jpg" download="linepay-chendino080077.jpg">儲存收款碼</a></div>
-      <div><p>應付 <strong>NT$300</strong></p><p>收款人：<strong>${escapeHtml(p.recipient)}</strong></p><p>轉帳前，請核對 LINE Pay 顯示的收款人。名稱不符請先停止付款並聯絡管理員。</p><details><summary>我正在用同一支手機</summary><p>先儲存收款碼，再於 LINE Pay 掃碼頁選取圖片；若你的版本不支援圖片辨識，請用另一個螢幕顯示收款碼。</p></details></div></div>
+      <div><p>應付 <strong>${quote}</strong></p><p>收款人：<strong>${escapeHtml(p.recipient)}</strong></p><p>轉帳前，請核對 LINE Pay 顯示的收款人。名稱不符請先停止付款並聯絡管理員。</p><details><summary>我正在用同一支手機</summary><p>先儲存收款碼，再於 LINE Pay 掃碼頁選取圖片；若你的版本不支援圖片辨識，請用另一個螢幕顯示收款碼。</p></details></div></div>
       <form id="manualPaymentForm"><h4>已完成轉帳？</h4><p>只填核款所需資料，不需上傳帳戶截圖。</p>
         <label>轉帳顯示名稱<input name="payer" required maxlength="80" autocomplete="off" /></label>
         <label>LINE Pay 交易編號<input name="reference" required maxlength="80" autocomplete="off" /></label>
         <label>轉帳日期與時間（台灣時間）<input name="paidAt" type="datetime-local" required /></label>
-        <label class="payment-confirm"><input name="confirmed" type="checkbox" required />我已轉帳 NT$300 給 chendino080077</label>
+        <label class="payment-confirm"><input name="confirmed" type="checkbox" required />我已轉帳 ${quote} 給 chendino080077</label>
         <button class="primary-button" type="submit">送出付款回報</button><p>送出回報不會立即開通，請等待人工核款。</p></form>`:''}
     <p id="manualPaymentError" role="alert"></p><button class="secondary-button" id="manualRefresh" type="button">更新核款進度</button>`;
   panel.querySelector('h3').focus();
   q('#manualRefresh').onclick=loadManualPayment;
   const perform=async(button,task)=>{button.disabled=true;try{await task();await loadManualPayment();}catch(e){q('#manualPaymentError').textContent=e.message;button.disabled=false;}};
-  if(q('#manualCreate'))q('#manualCreate').onclick=e=>perform(e.currentTarget,()=>apiRequest('/api/users/me/manual-payment',{method:'POST',body:'{}'}));
+  if(q('#manualCreate'))q('#manualCreate').onclick=e=>perform(e.currentTarget,()=>apiRequest('/api/users/me/manual-payment',{method:'POST',body:JSON.stringify({quotedAmount:fullReportPriceTwd})}));
   if(q('#manualPaymentForm'))q('#manualPaymentForm').onsubmit=e=>{e.preventDefault();const f=e.currentTarget,button=f.querySelector('button');
     const paidAt=new Date(f.elements.paidAt.value+'+08:00');if(!Number.isFinite(paidAt.getTime()))return;
-    perform(button,()=>apiRequest('/api/users/me/manual-payment/'+r.id+'/submit',{method:'POST',body:JSON.stringify({payer:f.elements.payer.value,reference:f.elements.reference.value,paidAt:paidAt.toISOString(),amount:300,confirmed:f.elements.confirmed.checked})}));};
+    perform(button,()=>apiRequest('/api/users/me/manual-payment/'+r.id+'/submit',{method:'POST',body:JSON.stringify({payer:f.elements.payer.value,reference:f.elements.reference.value,paidAt:paidAt.toISOString(),amount:r.amount,confirmed:f.elements.confirmed.checked})}));};
 }
 
 function renderDatabaseView() {
@@ -3641,12 +4114,13 @@ function renderPaidReport() {
     return;
   }
   if (!dashboardSnapshot().hasActualInflow) {
-    q('#paidReport').innerHTML = `${reportCashflowSummaryHtml()}${scoreHtml(report)}${stockExposureHtml(report)}`;
+    q('#paidReport').innerHTML = `${reportCashflowSummaryHtml()}${monthCloseSummaryHtml()}${scoreHtml(report)}${stockExposureHtml(report)}`;
     bindGotoButtons();
     return;
   }
   q("#paidReport").innerHTML = `
     ${reportCashflowSummaryHtml()}
+    ${monthCloseSummaryHtml()}
     ${scoreHtml(report)}
     <details class="panel"><summary>試算依據與限制</summary><ul>${premiumData.assumptions.map(a=>`<li>${escapeHtml(a)}</li>`).join("")}</ul></details>
     <div class="stack">
@@ -4028,7 +4502,7 @@ function returnFromUpgrade() {
 }
 
 function bindGotoButtons() {
-  document.querySelectorAll('[data-close-month]').forEach(button => {button.onclick = async () => {await refreshLineSummary({month:button.dataset.closeMonth});await goTo('dashboardView');};});
+  document.querySelectorAll('[data-close-month]').forEach(button => {button.onclick = async () => {if(await refreshLineSummary({month:button.dataset.closeMonth,silent:true}))await goTo('dashboardView');else showToast('月份未切換，請再試一次。');};});
   document.querySelectorAll('[data-retry-premium]').forEach(button=>{button.onclick=retryPremium;});
   document.querySelectorAll("[data-goto]").forEach((button) => {
     if (button.dataset.gotoBound === "true") return;
@@ -4400,6 +4874,432 @@ async function init() {
   trackEvent("page_opened", { path: location.pathname });
 }
 
+// A1 / B2. Bind the report to the signed-in owner's selected month.
+const planning = (() => {
+ const $=q;
+ const ui={page:'flow',paid:'health',steps:{},owner:null,amount:null,age:null};
+ const selectedMonth=()=>dashboardSnapshot().monthKey;
+ const entitled=()=>Boolean(authState.authenticated && memberAccess.fullReport && state.paidUnlocked && !accessUnavailable);
+ const detailed=()=>entitled() && premiumData && premiumSignature===JSON.stringify(premiumInput());
+ const readyAge=p=>Number.isInteger(p.age)&&p.age>0&&p.age<85;
+ function retirementAge(p){
+   return Number.isInteger(p.retirementAge)&&p.retirementAge>p.age&&p.retirementAge<=85
+     ?p.retirementAge:Math.min(85,Math.max(60,p.age+5));
+ }
+ // The free estimate uses the same year-end contributions as the server.
+ function forecast(profile,holdings,age,amount,annualRows){
+   const total=totalInvested(holdings), start=total+profile.cashSavings*.25;
+   const yieldRate=total?annualDividend(holdings)*100/total:3;
+   const rate=clamp(yieldRate*.35+2.2,2.5,6.5);
+   let projected=start;
+   const series=[{year:0,asset:start}];
+   for(let year=1;year<=age-profile.age;year++){
+     projected=annualRows?annualRows[year-1].asset:projected*(1+rate/100)+amount*12;
+     series.push({year,asset:projected});
+   }
+   const needed=profile.retirementMonthlyNeed*12*25;
+   return {needed,projected,gap:Math.max(0,needed-projected),start,series,age,amount,rate};
+ }
+ function model(previous=false){
+   const {actual}=dashboardSnapshot();
+   const data=previous?(actual.previousMonthSummary||{}):actual;
+   const holdings=state.holdings.filter(h=>h.ticker&&holdingAmount(h)>0);
+   const p=state.profile;
+   const profile={...p,monthlyIncome:Number(data.income||0),fixedExpense:Number(data.expense||0),
+     insuranceExpense:0,loanExpense:0,monthlyInvestment:Number(data.investment||0),
+     cashSavings:Number(p.cashSavings||0),retirementMonthlyNeed:Number(p.retirementMonthlyNeed||0),age:Number(p.age||0)};
+   const missing=[!profile.monthlyIncome?'收入':'',!profile.fixedExpense?'生活支出':''].filter(Boolean);
+   if(missing.length)return {valid:false,missing,score:null};
+   const cash=investableCashflow(profile),balance=cash+Number(data.investmentIncome||0),expenses=profile.fixedExpense;
+   const breakdown=calculateBreakdown(profile,holdings),score=scoreFromBreakdown(breakdown);
+   if(previous)return {valid:true,cash,score};
+   const months=profile.cashSavings/expenses,ratio=(profile.monthlyIncome-expenses)/profile.monthlyIncome*100;
+   const overlap=overlapReport(holdings), highDividendRatio=highDividendDependency(holdings);
+   const risks=buildRisks(profile,holdings,breakdown).map(x=>({title:escapeHtml(x.title),body:escapeHtml(x.body)}));
+   const plan=readyAge(profile)&&profile.retirementMonthlyNeed>0?forecast(profile,holdings,retirementAge(profile),profile.monthlyInvestment):null;
+   const stage=months<3?3:6,target=expenses*stage,gap=Math.max(0,target-profile.cashSavings);
+   const installment=gap?Math.min(Math.ceil(Math.max(0,cash)/2),gap):0,duration=installment?Math.ceil(gap/installment):null;
+   const tasks=[
+    cash<0?['deficit','核對超出收入的支出與投入']:['fixed','核對這個月的固定支出'],
+    gap?['reserve','留一筆錢補足預備金']:['reserve-ok','確認預備金可隨時動用'],
+    !holdings.length?['portfolio','確認是否有未填的持倉']:overlap.topStock.share>=40?['overlap','確認最大持股占比']:['need','確認退休後的每月生活費']];
+
+   return {data,profile,holdings,cash,balance,valid:true,score,breakdown,ratio,months,
+     stress:premiumData?.planningStress,overlap,highDividendRatio,risks,allocations:premiumData?.allocations,
+     plan,stage,target,gap,installment,duration,tasks};
+ }
+ const theme='B';
+const palettes={
+ A:['#6B432A','#865635','#B78050','#D29D65','#FAD383','#FFEFCB','#51321E','#F6DCAD','#C28855'],
+ B:['#573825','#66504A','#81939A','#CAAB85','#F5C983','#FFF0CB','#304F61','#FFF0D3','#9F5132'],
+ C:['#272322','#49342C','#8D4638','#CB7256','#F0A485','#FFE9CF','#251D1C','#FFF0D7','#B74A32']
+};
+const glyphs={
+ plus:'M12 4v16M4 12h16',timer:'M12 3a9 9 0 1 0 9 9M12 3v9h9M16 3.8a9 9 0 0 1 4 4',
+ bag:'M4 8h16l1 13H3L4 8ZM8 10V7a4 4 0 0 1 8 0v3',
+ cup:'M3 8h14v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6ZM17 9h2a3 3 0 0 1 0 6h-2M7 2v2M12 2v2',
+ bus:'M5 17h14V6c0-4-14-4-14 0zM5 12h14M8 17l-2 4M16 17l2 4M8 14.5h1M15 14.5h1',
+ stock:'M3 20h18M4 15l5-6 5 4 7-9M15 4h6v6',
+ book:'M6 4h13v17H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM4 17h15M8 8h7M8 11h5',
+ home:'M2 10 12 2l10 8M5 9v12h5v-7h4v7h5V9',
+ edit:'M4 20h4L20 8a3 3 0 0 0-4-4L4 16Zm10-14 4 4M4 20h16',coin:'M5 5a10 10 0 1 0 14 14A10 10 0 0 0 5 5M9 15c6 3 9-3 3-3S9 6 15 9M12 6v12',
+ trash:'M4 6h16M6 6l1 15h10l1-15M9 5V3h6v2M10 10v7M14 10v7',
+ tick:'M3 11l6 6L21 5',lamp:'M9 18h6M10 21h4M8 15c0-2-3-3-3-7a7 7 0 0 1 14 0c0 4-3 5-3 7Z'
+};
+const glyph=name=>`<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${glyphs[name]}"/></svg>`;
+function hillside(zone='dashboard'){
+ const [bg,far,mid,near,sun,glow,tree,house,roof]=palettes[theme];
+ const pine=(x,y,s,fill)=>`<g transform="translate(${x} ${y}) scale(${s})" fill="${fill}"><path d="M-2 0v-13l-16 2 10-18-6 2 10-19-5 2L0-69l10 25-5-1 10 18-7-2 11 18-17-2V0Z"/></g>`;
+ const forest=(x,y,n,s,c)=>Array.from({length:n},(_,i)=>pine(x+i*13,y+Math.sin(i*.8)*6,s*(.67+Math.cos(i*8)*.31),c)).join('');
+ return `<svg class="hills" aria-hidden="true" viewBox="0 0 500 230" preserveAspectRatio="xMaxYMax meet">
+ <defs><linearGradient id="mist${zone}" x1="0%" x2="0%" y1="0%" y2="100%"><stop stop-color="${bg}"/><stop offset="1" stop-color="${mid}"/></linearGradient></defs>
+ <rect width="500" height="230" fill="url(#mist${zone})"/>
+ <g fill="none" stroke="${glow}" stroke-width="1" opacity=".25"><circle cx="348" cy="91" r="65"/><circle cx="348" cy="91" r="78"/></g>
+ <circle cx="348" cy="91" r="51" fill="${sun}"/>
+ <path d="M179 69q6-5 13 2 2-8 13-8M223 51q9-5 15 2 3-9 14-9M265 72q6-6 14 0 2-6 11-7" fill="none" stroke="${glow}" stroke-width="2" stroke-linecap="round"/>
+ <g stroke="${glow}" opacity=".7" stroke-linecap="round"><path d="M395 74h58m-80 5h58M255 106h91M285 100h65"/></g>
+ <path fill="${far}" d="M0 140Q100 168 201 124Q248 95 316 129Q403 80 500 91V230H0Z"/>
+ <path fill="${mid}" d="M0 190Q163 81 265 143Q306 165 398 127T500 101V230H0Z"/>
+ ${forest(170,151,7,.52,far)}${forest(390,137,9,.67,far)}
+ <path fill="${near}" d="M20 230Q158 199 252 170T500 137V230Z"/>
+ <path d="M354 150c-80 14-29 26 14 32 84 12 8 26-14 48h-78c101-38 122-32 50-49-40-9-54-20 22-31" fill="${glow}" opacity=".85"/>
+ <path d="M0 134Q169 129 315 230H0Z" fill="${far}"/>
+ ${pine(297,153,.86,tree)}${pine(273,161,.58,tree)}
+ <g transform="translate(323 99)">
+ <path d="M5 25 27 1h44l18 24v25H5Z" fill="${house}"/><path d="M48 25h41v25H48Z" fill="${sun}"/>
+ <path d="M50 0v-9h8V7" fill="${tree}"/><path fill="${roof}" d="M0 26 26-3h46l23 29H46L26 4 7 26Z"/>
+ <path fill="${tree}" d="M19 50V32h13v18m27-19h8v10h-8zm14 0h8v10h-8z"/><circle cx="26" cy="20" r="4" fill="${roof}"/>
+ <path d="M54-15c-12-8 14-10-1-19" fill="none" stroke="${house}" opacity=".82" stroke-width="2" stroke-linecap="round"/></g>
+ <path fill="${tree}" d="M390 171q69-15 110-37v96H335Q456 187 390 171M0 178q165-8 235 52H0Z"/>
+ ${pine(435,167,1.2,tree)}${pine(468,164,1.71,tree)}${pine(499,174,.97,tree)}${pine(165,216,1.11,tree)}${pine(191,222,.87,tree)}
+ <g stroke="${glow}" opacity=".5"><path d="m232 183 4 4 1-7m-19 3 1-6 3 4m179-20 2 4 3-5m-141 48 3 4 1-7m-18-4 4 4 1-6"/></g></svg>`;
+}
+function decorateLedger(){
+ const s=dashboardSnapshot(),r=$('#dashboardContent'),f=sel=>r.querySelector(sel);
+ const thisMonth=journalToday().slice(0,7);
+ f('.journal-landscape').outerHTML=hillside();
+ const heading=f('.report-cashflow-grid article:last-child');
+ heading.querySelector('span').textContent=s.monthLabel+' · '+(s.actual.remaining<0&&s.hasActualInflow?'流出超過流入':'結餘');
+ const inv=f('.journal-invest');
+ if(inv){inv.innerHTML=`<span>投入投資 <b>${formatMoney(s.actual.investment)}</b></span><span>投資流入 <b>${formatMoney(s.actual.investmentIncome)}</b></span>`}
+ f('.journal-prompt').insertAdjacentHTML('afterbegin',glyph('lamp'));
+ const tools=document.createElement('div');tools.className='tools';
+ r.prepend(tools);tools.append(f('#dashboardRecentEntries'),f('.journal-steps'));
+ f('.journal-steps .ml-open').innerHTML='核對明細 <span aria-hidden="true">→</span>';
+ f('.journal-steps').prepend(Object.assign(document.createElement('h3'),{textContent:s.monthKey===thisMonth?'本月核對進度':'當月核對進度'}));
+ f('#dashboardRecentTitle').insertAdjacentHTML('afterbegin',glyph('edit'));
+ f('#quickLedgerForm .journal-fast button').insertAdjacentHTML('afterbegin',glyph('plus'));
+ f('.journal-history h3').insertAdjacentHTML('afterbegin',glyph('book'));
+
+ for(const [index,li] of [...r.querySelectorAll('.journal-lines li')].entries()){
+  const e=s.recentEntries[index];
+  const tag=({房租:'home',伙食:'cup',交通:'bus',家庭:'bag',娛樂:'bag'})[e.category] || (e.type.startsWith('invest')?'stock':'coin');
+  li.insertAdjacentHTML('afterbegin',`<span class="typeglyph">${glyph(tag)}</span>`);
+  for(const b of li.querySelectorAll('button')){
+   b.title=b.textContent;b.innerHTML=glyph(b.hasAttribute('data-edit-entry')?'edit':'trash');
+  }
+ }
+}
+
+  const icons={
+   arrow:'M4 12h16m-6-6 6 6-6 6', back:'M20 12H4m6-6-6 6 6 6',down:'m6 9 6 6 6-6',
+   sprout:'M12 22v-8m0 2C6 16 3 12 3 7c6 0 9 3 9 9Zm0-5c0-5 4-9 10-9 0 5-3 9-10 9Z',
+   heart:'M20 5c-3-3-6-2-8 1-2-3-5-4-8-1-5 5 2 11 8 16 6-5 13-11 8-16ZM4 12h4l2-3 3 6 2-3h5',
+   bag:'M3 6v13c0 1 1 2 2 2h15V7H5a2 2 0 0 1 0-4h12v4M21 11h-5a2 2 0 1 0 0 4h5Z',
+   cal:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 10h18M8 3v4m8-4v4M8 14h2m4 0h2M8 17h2',
+   target:'M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 9-9m-4 0v4h4',
+   flag:'M5 22V3m0 1c6-5 9 4 15 0v11c-6 4-9-5-15 0',ok:'m4 12 5 5L20 6',bars:'M3 3v18h18M7 15v-3m5 3V5m5 10V9',
+   book:'M4 5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1-2-2Zm0 14a2 2 0 0 1 2-2h14M8 8h8m-8 4h6',
+   lock:'M5 10h14v11H5ZM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
+   rise:'M3 17 9 11l4 4 8-10m-6 0h6v6', clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-9-5v5l3 2',
+   screen:'M4 4h16v13H4ZM8 21h8m-4-4v4M8 9h8m-8 4h4', close:'M5 5l14 14M19 5 5 19'
+ };
+ const i=name=>`<svg class="ri" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
+ const go=(key,label,cls='rlink')=>`<button type="button" class="${cls}" data-rgoto="${key}">${label}</button>`;
+ const nf=v=>v.toLocaleString('en-US');
+ const header=(text,icon,extra='')=>`<div class="rline"><h3>${i(icon)}${text}</h3>${extra}</div>`;
+ const details=(title,body,open=false)=>`<details class="rfold" ${open?'open':''}><summary>${title}${i('down')}</summary><div>${body}</div></details>`;
+ const meter=(n,label)=>`<div class="rtrack" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${n}"><b style="width:${n}%"></b></div>`;
+ const moneyText=v=>v==null?'—':(v<0?'−$':'$')+nf(Math.round(Math.abs(v)));
+ const wan=v=>Math.abs(v)<10000?nf(Math.round(v))+' 元':nf(Number((v/10000).toFixed(1)))+' 萬';
+ const pc=v=>v==null?'—':v.toFixed(1)+'%';
+ const price='NT$'+nf(fullReportPriceTwd);
+
+ const ranks=[['日常收支','stability',18],['投資分散','diversification',20],['儲蓄能力','saving',24],['退休準備','retirement',16],['緊急預備金','emergency',22]];
+ const calcRows=r=>ranks.map(([t,k,w])=>[t,Math.round(r.breakdown[k]),w]).sort((a,b)=>b[1]-a[1]);
+ const ratio=(x,y)=>y?Math.max(0,Math.min(100,Math.floor(x*1000/y)/10)):0;
+ const mname=()=>Number(selectedMonth().slice(5))+' 月';
+ const button=(name,label,cls='rquiet')=>`<button type="button" data-act="${name}" class="${cls}">${label}</button>`;
+ const ring=n=>`<div class="rring" aria-label="${n==null?'等待資料':'財務體質 '+n+' 分'}"><svg viewBox="0 0 112 112" aria-hidden="true"><circle cx="56" cy="56" r="50"/><circle cx="56" cy="56" r="50" pathLength="100" stroke-dasharray="${n??0} 100" transform="rotate(-90,56,56)"/></svg><span>${n??'—'}<small>／100</small></span></div>`;
+ const note=()=>`<p class="rsample">${escapeHtml(selectedMonth().replace('-',' 年 '))} 月 · 依已記帳目與目前持倉試算</p>`;
+ const delta=(r,last)=>!r.valid||!last.valid?null:r.score-last.score;
+ const trend=n=>n===null?'首次健檢':n===0?'與上月持平':'比上月'+(n>0?'進步 ':'少 ')+Math.abs(n)+' 分';
+ function refreshMini(){
+   const t=$('#dashboardContent .tools');if(!t)return;
+   const r=model(),change=delta(r,model(true));
+   const short=change===null?'':change===0?'持平':(change>0?'↑ ':'↓ ')+Math.abs(change)+' 分';
+   $('#dashboardContent .rmini')?.remove();
+   t.insertAdjacentHTML('afterend',`<button type="button" class="rmini rcard" data-rgoto="health">${ring(r.score)}<span><span class="rminititle">我的財務近況 <b>${short}</b></span><span>${r.valid?'預備金可支應 '+r.months.toFixed(1)+' 個月':'補上'+r.missing.join('和')+'，開始健檢'}</span></span><span class="rminiend">查看健檢 ${i('arrow')}</span></button>`);
+ }
+ const intro=kind=>entitled()?`<section class="rcard rnext">${header('詳細版已解鎖','book')}<p>已開通健檢與規劃，可直接查看更新的報告。</p>${go(kind+'-plus','查看'+(kind==='health'?'健檢':'規劃')+'詳細版 '+i('arrow'),'rprimary')}</section>`:
+ `<section class="rcard rnext">${header(kind==='health'?'想知道每月該留多少？':'如果每月多存一點呢？','sprout')}
+ <p>${kind==='health'?'看看改善順序、每月金額和達標時間。':'比較不同投入金額和退休年齡，看看差距有多大。'}</p>
+ ${go('pay','查看詳細版 · '+price+' '+i('arrow'),'rprimary')}
+ <small>一次包含健檢與規劃，轉帳後由專人核款。</small></section>`;
+ function endCard(kind){
+   return `<section class="rcard rnext rbuy">${header('完整財務報告','book')}<p>含健檢、持倉、風險與逐年試算。下載檔案含個人財務資料，請妥善保管。</p>${button('download','下載完整報告（HTML）','rprimary')}<small role="status" id="download-note"></small>${go(kind,'回到免費初版','rquiet')}</section>`;
+ }
+ function tasks(r){
+  const marks=ui.steps[selectedMonth()]||{},count=r.tasks.filter(([k])=>marks[k]).length;
+  return `<section id="rtasks" class="rcard">
+   ${header('這個月先做三件事','cal',`<b class="rtally" aria-live="polite">${count} / 3</b>`)}
+   ${meter(Math.round(count/3*100),'本月任務完成比例')}
+   <div class="rchecks">${r.tasks.map(([k,v],j)=>`<label><input id="rt-${j}" type="checkbox" data-task="${k}" ${marks[k]?'checked':''}><span>${i('ok')}</span>${v}</label>`).join('')}</div>
+   <small class="rsub" role="status">${count===3?'三件事都完成了！下個月再回來看看變化。':'勾選進度保留到重新整理，分數依財務資料計算。'}</small>
+  </section>`;
+ }
+ function snapshot(r,last){
+  const {data:s}=r;
+  return `<section class="rcard rsummary">
+   ${header(mname()+'收支健檢','bag')}
+   <div class="rmoney"><span>可用現金流</span><strong>${moneyText(r.cash)}</strong></div>
+   <div class="rpair"><span>緊急預備金<b>${r.months.toFixed(1)} 個月</b></span><span>儲蓄率<b>${pc(r.ratio)}</b></span></div>
+   ${details('現金流與分數怎麼算？',`收入 ${moneyText(s.income)} − 生活支出 ${moneyText(s.expense)} − 投入投資 ${moneyText(s.investment)}。帳本結餘另含投資流入 ${moneyText(s.investmentIncome)}，合計 ${moneyText(r.balance)}。儲蓄率為收入扣生活支出後占收入的比率。<br><br>${calcRows(r).map(([title,n,w])=>title+' '+n+' 分（占 '+w+'%）').join('<br>')}<br>先按原始分數加權，再四捨五入。退休準備分項沿用 65 歲基準。${!r.holdings.length?'<br>未填持倉，分散度採原公式的基準分 35 分。':''}`)}
+   ${details('看進步紀錄',`${mname()} ${r.score} 分。${last.valid?'上月 '+last.score+' 分，上月可用現金流 '+moneyText(last.cash)+'。':'上月資料不足，先留下這次成績。'}<br>兩個月均以目前的存款和持倉、各月已記的收支試算。月中數字會隨補帳調整。`)}
+   ${details('優先留意的項目',r.risks.map(x=>x.title).join('<br>')||'目前未觸發提醒。')}
+   ${button('edit','調整健檢資料')}
+  </section>`;
+ }
+ function incomplete(kind,r){
+  return `<section class="rcard rempty">${header('再補一些資料就能健檢','bag')}<p>${mname()}還缺${r.missing.join('和')}。補齊後就能看分數、現金流與退休推算。${entitled()?'詳細版權限仍然保留。':''}</p>${button('entry','回帳本補記','rprimary')}${go('flow','查看收支分析','rquiet')}</section>`;
+ }
+ function health(r){
+  const last=model(true);
+  return `<div class="rcolumns"><div class="rstack">
+    <section class="rhero rscore">${ring(r.score)}<div><span>${mname()}財務體質</span>
+     <h3>${trend(delta(r,last))}</h3><p>${r.cash<0?'投入後還差 '+moneyText(-r.cash)+'。':'預備金可支應<br>'+r.months.toFixed(1)+' 個月生活費。'}</p></div>
+    <svg aria-hidden="true" class="rbranch" viewBox="0 0 140 162" fill="none" stroke="currentColor"><path d="M132 2Q128 113 11 158M118 62Q102 26 124 6Q138 35 118 62ZM95 108Q117 73 139 80Q129 105 95 108ZM87 115Q54 100 69 60Q95 76 87 115ZM52 139Q94 114 113 136Q85 155 52 139ZM43 142Q27 135 22 103Q48 108 43 142Z"/></svg></section>
+    ${snapshot(r,last)}
+   </div><div class="rstack">${tasks(r)}${intro('health')}</div></div>`;
+ }
+ function scoreBreakdown(r){
+  const rows=calcRows(r);
+  return `<section class="rcard rbreak">${header(r.score+' 分是怎麼來的？','bars')}
+    <div>${rows.map(([label,n])=>`<div class="rbarline"><span>${label}</span>${meter(n,label)}<b>${n}</b></div>`).join('')}</div>
+    <p class="rhint">${rows.at(-1)[1]===100?'各項皆已達到評分上限。':rows.at(-1)[0]+'的分數最低，可以先從這裡看起。'}</p>
+    ${details('查看評分比重',rows.map(([t,n,w])=>t+' '+w+'%').join('、')+'。退休準備分項採 65 歲基準。')}
+   </section>`;
+ }
+ function steps(r){
+   const {stage,target,gap,installment:x,duration:n,cash,profile:p}=r;
+   const current=p.cashSavings;
+   return `<section class="rhero rfocus"><span>${mname()}目標 · 存到 ${stage} 個月預備金</span>
+    <h3>${gap?'還差 <em>'+moneyText(gap)+'</em>':'已達成目標'}</h3>
+    ${meter(ratio(current,target),'預備金進度')}<p>已存 ${moneyText(current)} <span>目標 ${moneyText(target)}</span></p></section>
+    <section class="rcard raction">${header(cash<0?'先處理現金流缺口':gap?'接下來怎麼做？':'維持這份餘裕','flag')}
+    ${cash<=0?`<p>目前可用現金流 ${moneyText(cash)}。${cash<0?'先核對大筆支出與投入，缺口約 '+moneyText(-cash)+'。':'收支剛好打平。'}本期不安排額外提存。</p>`:!gap?`<p>已達六個月目標，超出 ${moneyText(current-target)}。可在未來規劃比較不同投入情境。</p>`:`<p>若每月都能留下 ${moneyText(cash)}，先用約一半補預備金，最多補到目標。</p>
+    <div class="rsplit"><span>補預備金<b>${moneyText(x)}</b></span><span>彈性運用<b>${moneyText(cash-x)}</b></span></div>
+    <ol class="rtimeline">${[...new Set([1,n])].map(j=>`<li><span>第 ${nf(j)} 個月</span><b>${moneyText(Math.min(target,current+j*x))}</b></li>`).join('')}</ol>`}
+    ${details('看六個月的目標','以目前已記生活支出 '+moneyText(r.data.expense)+' 估算，六個月預備金為 '+moneyText(6*r.data.expense)+'。若當月未記完，請在月結後重算。')}
+    ${button('edit','調整健檢資料')}</section>`;
+ }
+ function investing(r){
+  const t=r.stress,o=r.overlap.stockExposure,total=totalInvested(r.holdings);
+  const dist=r.holdings.map(h=>escapeHtml(h.name||h.ticker)+'　'+pc(holdingAmount(h)/total*100)).join('<br>');
+  return `<section class="rcard rrisks">${header('投資與現金流','rise')}
+    ${details('優先留意的項目',r.risks.map(x=>'<b>'+x.title+'</b><br>'+x.body).join('<br><br>'))}
+    ${!total?'<p>目前未填持倉。填入持倉後可看分析。</p>':`
+     ${details('配息減少 30% 或 50% 會怎樣？',`依持倉估算平均月配息 ${moneyText(t.monthlyDividend)}。以可用現金流加預估配息試算，未重複加計已記配息。缺殖利率者未計入預估配息。<br>原情境　${moneyText(t.baseSurplus)}<br>減 30%　${moneyText(t.cut30)}<br>減 50%　${moneyText(t.cut50)}`)}
+     ${details('ETF 重疊與集中度',o.rows.length?`依可辨識的持倉成分，有 ${o.repeatedStocks.length} 檔重複持有。最大持股為 ${escapeHtml(o.topStock.name||o.topStock.ticker)}，占 ${pc(o.topStock.share)}。<br>${o.rows.slice(0,10).map(s=>escapeHtml(s.name||s.ticker)+'　'+moneyText(s.amount)+' · '+pc(s.share)).join('<br>')}<br>只列前十項，未揭露成分不計入重疊。`:'持倉成分不足，暫時無法判讀重疊程度。')}
+     ${details('目前配置與三種情境',dist+'<br><br>高股息占比 '+pc(r.highDividendRatio)+'。以下為配置情境，僅供試算。<br><br>'+r.allocations.map(v=>'<b>'+v.name+'</b><br>'+v.target+'<br>'+v.note).join('<br><br>'))}`}
+    </section>`;
+ }
+ function healthPlus(r){
+   return `<div class="rcolumns"><div class="rstack">${steps(r)}</div><div class="rstack">${scoreBreakdown(r)}${investing(r)}${endCard('health')}</div></div>`;
+ }
+ const assumptions=r=>details('這些數字怎麼估算？',`從 ${r.profile.age} 歲起算，持倉金額加存款的 25% 作為起點，合計 ${moneyText(r.plan.start)}。用選取月份的投資金額推算往後每月投入，全年投入於年末加入。<br>假設年成長率 ${r.plan.rate.toFixed(3)}%，依持倉加權殖利率 × 0.35 ＋ 2.2 個百分點，限制在 2.5% 至 6.5%。沒有持倉時殖利率預設 3%，個別持倉缺殖利率以 0% 估算。<br>退休目標為每月生活費 × 12 × 25。未計通膨、稅費或市場波動，沒有保證收益。`);
+ const gapText=f=>f.gap>0?'還差 '+wan(f.gap):f.projected>f.needed?'超出目標 '+wan(f.projected-f.needed):'剛好達標';
+ function plan(r){
+  const f=r.plan,pcNow=ratio(f.start,f.needed),next=Math.min(100,5*(Math.floor(f.start/f.needed*20)+1));
+  return `<div class="rcolumns"><div class="rstack">
+   <section class="rhero rmount">${hillside('retire')}<span>我的退休目標</span><h3><em>${wan(f.needed)}</em></h3>
+   <p class="rretire"><span>${f.age} 歲退休</span><span class="rcost">每月生活費 ${wan(r.profile.retirementMonthlyNeed)}</span></p></section>
+   <section class="rcard rsaved">${header('現在累積了多少？','sprout')}
+   <div class="rmoney"><strong>${wan(f.start)}</strong><b>${pcNow}%</b></div>${meter(pcNow,'已累積比例')}
+   <p>${f.start>=f.needed?'目前已達設定的累積目標。':'再累積 '+wan(next/100*f.needed-f.start)+'，就能達到 '+next+'%。'}</p>
+   ${button('edit','調整健檢資料')}</section></div>
+   <div class="rstack">
+   <section class="rcard rforecast">${header('照目前的步調，'+f.age+' 歲時…','target')}
+    <p>依 ${mname()}記錄，每月投入 ${nf(f.amount)} 元。</p>
+    <div class="rpair"><span>預估資產<b>${wan(f.projected)}</b></span><span>預估缺口<b>${wan(f.gap)}</b></span></div>
+    <div class="rprojection" style="--share:${ratio(f.projected,f.needed)}%" role="img" aria-label="${gapText(f)}"></div>
+    <div class="rkey"><span>預估資產</span><span>距離目標</span></div>
+    ${assumptions(r)}
+   </section>${intro('plan')}</div></div>`;
+ }
+ function comparison(r){
+  const age=ui.age??r.plan.age,amount=ui.amount??5000;
+  return [compareScenario(r,age,r.data.investment),compareScenario(r,age,amount)];
+ }
+ function plot(r){
+  const [base,f]=comparison(r),list=f.series,end=list.length-1;
+  const hi=Math.max(base.projected,f.projected,f.needed)*1.15;
+  const x=j=>25+254*j/end,y=n=>141-113*n/hi;
+  const path=arr=>arr.map(({asset},j)=>(j?'L':'M')+x(j).toFixed(1)+' '+y(asset).toFixed(1)).join(' ');
+  const diff=f.projected-base.projected,change=f.amount-base.amount;
+  const text=change===0?'選擇的是帳本原投入金額。':`與每月 ${nf(base.amount)} 元相比，每月${change>0?'多':'少'}投入 ${nf(Math.abs(change))} 元，預計到 ${f.age} 歲會${diff>0?'多':'少'}累積 <b>${wan(Math.abs(diff))}</b>。`;
+  const monthly=r.data.income-r.data.expense-f.amount;
+  return `<div class="rprojection-amount" aria-live="polite"><span>${f.age} 歲時，預估可累積</span>
+    <div><strong>${wan(f.projected)}</strong><b>${gapText(f)}</b></div></div>
+    <svg class="rplot" role="img" viewBox="0 0 306 169" aria-label="${f.age} 歲，原投入可累積 ${wan(base.projected)}，此情境 ${wan(f.projected)}，目標 ${wan(f.needed)}。">
+    <defs><linearGradient id="rfill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#719eb5" stop-opacity=".36"/><stop offset="1" stop-color="#88bbd2" stop-opacity=".03"/></linearGradient></defs>
+    ${[0,.25,.50,.75].map(t=>`<path d="M25 ${y(t*hi)}H279" stroke="#e6dfd4"/>`).join('')}
+    <path d="M25 ${y(f.needed)}H279" stroke="#9c612d" stroke-dasharray="5 4"/>
+    <text x="18" y="16" fill="#874e2b">目標 ${wan(f.needed)}</text>
+    <path d="${path(list)}L279 141H25Z" fill="url(#rfill)"/>
+    <path d="${path(base.series)}" stroke="#a15a2d" stroke-width="2.3" fill="none" stroke-dasharray="5 4"/>
+    <path d="${path(list)}" stroke="#335a75" stroke-width="3.2" fill="none"/>
+    <circle cx="25" cy="${y(f.start)}" r="3.3" fill="#335a75"/>
+    <circle cx="279" cy="${y(f.projected)}" r="5.2" stroke="#fff" stroke-width="2" fill="#335a75"/>
+    <text x="286" y="16" text-anchor="end" font-weight="700" fill="#294e68">${wan(f.projected)}</text>
+    <g fill="#69594c">${[...new Set([0,Math.floor(end/2),end])].map(j=>`<text x="${x(j)}" y="163" text-anchor="middle">${r.profile.age+j} 歲</text>`).join('')}</g></svg>
+    <div class="rkey"><span>每月 ${nf(f.amount)} 元</span>${change?'<span>原本 '+nf(base.amount)+' 元</span>':''}</div>
+    <p class="rhint">${text}${monthly<0?'<br>照目前收支，每月還差 '+moneyText(-monthly)+'，這個情境會超出預算。':''}</p>`;
+ }
+ function yearTable(r,all=false){
+   const [base,f]=comparison(r),end=f.series.length-1;
+   const indices=all?f.series.map(x=>x.year):[...new Set([0,Math.round(end/4),Math.round(end/2),Math.round(end*3/4),end])];
+   return `<table><thead><tr><th>年齡</th><th>原本投入</th><th>選取情境</th></tr></thead><tbody>${indices.map(j=>`<tr><th scope="row">${r.profile.age+j} 歲</th><td>${wan(base.series[j].asset)}</td><td>${wan(f.series[j].asset)}</td></tr>`).join('')}</tbody></table>`;
+ }
+ function options(key,values,value,fmt){
+  return `<div class="roptions" role="group" aria-label="${key==='age'?'退休年齡':'每月投入'}">${values.map(k=>`<button data-${key}="${k}" aria-pressed="${value===k}">${fmt(k)}</button>`).join('')}</div>`;
+ }
+ const ages=r=>[...new Set([60,65,r.plan.age,Math.min(85,r.profile.age+10),Math.min(85,r.profile.age+5)])].filter(x=>x>r.profile.age).slice(0,r.profile.age>=60?3:r.plan.age===60||r.plan.age===65?2:3).sort((a,b)=>a-b);
+ const tableBlock=r=>yearTable(r)+details('展開逐年明細',yearTable(r,true));
+ function planPlus(r){
+  return `<div class="rcolumns rforecast-grid"><div class="rstack"><section class="rcard rwhat">
+    ${header('換個步調，結果差多少？','rise')}
+    <div class="rchoose"><span>每月投入</span>${options('amount',[2000,5000,8000],ui.amount??5000,k=>nf(k)+' 元')}</div>
+    <div class="rchoose"><span>退休年齡</span>${options('age',ages(r),ui.age??r.plan.age,k=>k+' 歲')}</div>
+    <div id="rfigure">${plot(r)}</div>${button('edit','調整健檢資料')}</section></div>
+    <div class="rstack"><section class="rcard ryear">${header('資產累積時間表','cal')}<div id="ryears">${tableBlock(r)}</div>${assumptions(r)}</section>
+    ${endCard('plan')}</div></div>`;
+ }
+
+
+ function download(){
+  if(!detailed())return;
+  const r=model();if(!r.valid)return;
+  const [base,f]=comparison(r);
+  const content=`<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(selectedMonth())} 完整財務報告</title>
+  <style>body{font:16px/1.65 system-ui;max-width:760px;margin:auto;padding:20px;color:#493020}h1,h3,b{color:#294f6b}h1{font-size:26px}h3{border-top:1px solid #cebeaa;padding-top:14px}svg,button,.rtrack{display:none}details{margin:1em 0}summary{font-weight:bold}table{width:100%;border-collapse:collapse;text-align:right}td,th{border-bottom:1px solid #dccdbc;padding:5px}.rbarline,.rpair,.rmoney,.rsplit,.rtimeline li,.rhero p{display:flex;gap:1em;justify-content:space-between;flex-wrap:wrap}.rpair span b,.rsplit span b{display:block}tr,h3,summary{break-inside:avoid}h3,summary{break-after:avoid}</style>
+  <h1>${escapeHtml(selectedMonth())} · 完整財務報告</h1><p>Chen Dino　依帳本與填寫資料試算，僅供參考。可用瀏覽器列印或另存 PDF。</p>
+  <h2>財務健檢　${r.score} 分</h2><p>當月結餘 ${moneyText(r.balance)}，可用現金流 ${moneyText(r.cash)}。</p>
+  ${snapshot(r,model(true))}<h3>本月三件事</h3>${r.tasks.map(([k,t])=>'<p>'+(ui.steps[selectedMonth()]?.[k]?'已完成 · ':'待完成 · ')+t+'</p>').join('')}
+  ${steps(r)}${scoreBreakdown(r)}${investing(r)}
+  <h2>未來規劃</h2><p>目標 ${moneyText(f.needed)}。依帳本每月投入 ${moneyText(r.data.investment)}，到 ${r.plan.age} 歲預估 ${moneyText(r.plan.projected)}，${gapText(r.plan)}。</p>
+  <p>同樣到 ${f.age} 歲，原投入預估 ${moneyText(base.projected)}，改為每月 ${moneyText(f.amount)} 則預估 ${moneyText(f.projected)}，${gapText(f)}。</p>${assumptions(r)}${yearTable(r,true)}</html>`;
+  const url=URL.createObjectURL(new Blob([content.replaceAll('<details ','<details open ')],{type:'text/html;charset=utf-8'}));
+  const a=document.createElement('a');a.href=url;a.download='Chen-Dino-'+selectedMonth()+'.html';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  const msg=$('#download-note');if(msg)msg.textContent='已送出下載，可由瀏覽器列印或另存 PDF。';
+ }
+
+ function compareScenario(r,age,amount){
+   const rows=premiumData.planningSeries[amount];
+   return forecast(r.profile,r.holdings,age,amount,rows);
+ }
+ function edit(){
+   const p=state.profile;
+   const d=document.createElement('dialog');
+   d.className='rmodal';d.setAttribute('aria-labelledby','rmodal-title');
+   const owner=financialOwner();
+   const field=(label,key,min,max,value)=>`<label>${label}<input name="${key}" inputmode="numeric" type="number" required step="1" min="${min}" max="${max}" value="${Number(value)||0}"></label>`;
+   d.innerHTML=`<div class="rline"><h2 id="rmodal-title">調整健檢資料</h2><button type="button" class="rx" aria-label="關閉視窗">×</button></div>
+     <p>每月收支取自所選月份。這裡的資料會套用到各月。</p>
+     <form id="rsetup"><div class="rinput">
+     ${field('現在年齡','age',1,84,p.age)}${field('目標退休年齡','retirementAge',2,85,retirementAge(p))}
+     ${field('退休每月生活費（元）','retirementMonthlyNeed',1,1000000000,p.retirementMonthlyNeed)}${field('可動用存款（元）','cashSavings',0,1000000000,p.cashSavings)}
+     </div><button type="button" class="rquiet" id="editAssets">前往我的投資調整持倉</button>
+     <p role="alert" id="rproblem"></p><button class="rprimary" type="submit">套用並重算</button></form>`;
+   document.body.append(d);
+   d.querySelector('.rx').onclick=()=>d.close();
+   d.querySelector('#editAssets').onclick=()=>{d.close();goTo('inputView','etfAllocationSection','invest')};
+   d.onclose=()=>d.remove();
+   d.querySelector('form').onsubmit=async e=>{
+     e.preventDefault();
+     if(!owner||owner!==financialOwner()||!authState.authenticated){d.close();return}
+     const values=Object.fromEntries([...new FormData(e.currentTarget)].map(([k,v])=>[k,Number(v)]));
+     if(values.retirementAge<=values.age){d.querySelector('#rproblem').textContent='退休年齡要大於現在年齡。';return}
+     Object.assign(state.profile,values);
+     for(const k of ['age','cashSavings','retirementMonthlyNeed'])state.inputCompletion.profile[k]=true;
+     ui.age=null;d.close();updateProfileInputs();queueFinancialSave();refreshReports();
+     const ok=await saveAllFinancialChanges();
+     if(owner===financialOwner())showToast(ok?'已儲存並重算。':'已重算，尚未同步。請在我的資料確認儲存狀態。');
+   };
+   d.showModal();
+ }
+ function display(){
+   const root=q('#journalReport'),paid=q('#journalDetails');
+   if(!root||!paid)return;
+   const owner=authState.authenticated?financialOwner():null;
+   if(owner!==ui.owner){
+     Object.assign(ui,{owner,page:'flow',paid:'health',steps:{},age:null,amount:null});
+     document.querySelector('dialog.rmodal')?.close();
+   }
+   if(!owner){root.innerHTML=paid.innerHTML='';q('#freeReport').hidden=false;return}
+   const r=model();
+   if(r.plan&&!ages(r).includes(ui.age))ui.age=null;
+   function tabs(key,list){
+     return `<nav class="rtabs" aria-label="${key==='page'?'我的報告分類':'詳細版分類'}">${list.map(([k,label])=>`<button type="button" aria-pressed="${ui[key]===k}" data-rgoto="${k+(key==='paid'?'-plus':'')}">${label}</button>`).join('')}</nav>`;
+   }
+   const choices=[['health','財務健檢'],['plan','未來規劃']];
+   function view(kind,plus){
+     if(kind==='flow')return '';
+     if(!r.valid)return incomplete(kind,r);
+     if(!r.plan&&(kind==='plan'||plus))return `<section class="rcard"><p>請填寫現在年齡、預計退休年齡與每月生活費，再查看退休試算。</p>${button('edit','調整健檢資料','rprimary')}</section>`;
+     return (kind==='health'?(plus?healthPlus:health):(plus?planPlus:plan))(r)+note();
+   }
+   q('#freeReport').hidden=ui.page!=='flow';
+   root.dataset.kind=ui.page;
+   root.innerHTML=`<div class="rtitle">${tabs('page',[['flow','收支分析'],...choices])}</div><div class="rbody">${view(ui.page,false)}</div>`;
+   paid.hidden=!detailed()||!premiumData.planningSeries;
+   paid.innerHTML=paid.hidden?'':`<div class="rtitle">${tabs('paid',choices)}</div><div class="rbody">${view(ui.paid,true)}</div>`;
+ }
+ function boot(){
+   document.addEventListener('click',async e=>{
+     const b=e.target.closest('.warm-report button,.rmini');
+     if(!authState.authenticated||!b)return;
+     const route=b.dataset.rgoto;
+     if(route==='pay'){goTo('upgradeView');return}
+     if(route){
+       const plus=route.endsWith('-plus');
+       const page=route.split('-')[0];
+       if(!['flow','health','plan'].includes(page))return;
+       if(plus){ui.paid=page;await goTo('paidReportView','','report')}
+       else {ui.page=page;await goTo('freeReportView','','report')}
+       display();return;
+     }
+     if(b.dataset.act==='entry')return goTo('dashboardView','dashboardRecentEntries','ledger');
+     if(b.dataset.act==='edit')return edit();
+     if(!detailed())return;
+     if(b.dataset.act==='download')return download();
+     for(const key of ['age','amount'])if(b.dataset[key]){
+       ui[key]=Number(b.dataset[key]);const r=model();
+       for(const el of b.parentNode.children)el.setAttribute('aria-pressed',String(el===b));
+       q('#rfigure').innerHTML=plot(r);q('#ryears').innerHTML=tableBlock(r);
+     }
+   });
+   document.addEventListener('change',e=>{
+     if(!e.target.matches('#journalReport [data-task]'))return;
+     const boxes=ui.steps[selectedMonth()]??={};boxes[e.target.dataset.task]=e.target.checked;
+     const id=e.target.id;q('#rtasks').outerHTML=tasks(model());q('#'+id).focus({preventScroll:true});
+   });
+ }
+ function dashboard(){decorateLedger();if(authState.authenticated)refreshMini()}
+ return {display,dashboard,boot};
+})();
+
+planning.boot();
 init();
 
 async function loadMemberAdmin() {
@@ -4420,15 +5320,15 @@ async function loadManualPaymentAdmin(before='') {
     root.innerHTML=result.requests.map(r=>`<article class="panel"><h4>回報 ${escapeHtml(r.id)}</h4><p>會員：<strong>${escapeHtml(r.userId)}</strong></p><p>應付 NT$${r.amount}</p>
       ${r.details?`<dl><dt>轉帳顯示名稱</dt><dd>${escapeHtml(r.details.payer)}</dd><dt>會員填寫的交易編號</dt><dd>${escapeHtml(r.details.reference)}</dd><dt>轉帳時間（台灣）</dt><dd>${escapeHtml(new Date(r.details.paidAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}))}</dd></dl>`:'<p>會員尚未送出轉帳資料。</p>'}
       ${r.reviewNote?'<p>核款說明：'+escapeHtml(r.reviewNote)+'</p>':''}
-      ${r.status==='pending'?`<form class="manual-review-form" data-request="${r.id}"><label>實際收款紀錄的交易編號<input name="verifiedReference" maxlength="80" autocomplete="off" /></label><label>實收金額<input name="receivedAmount" type="number" min="0" step="1" /></label>
-      <label class="payment-confirm"><input name="verified" type="checkbox" />我已在 LINE Pay 核對收款人、交易編號及 NT$300 到款</label>
+      ${r.status==='pending'?`<form class="manual-review-form" data-amount="${r.amount}" data-request="${r.id}"><label>實際收款紀錄的交易編號<input name="verifiedReference" maxlength="80" autocomplete="off" /></label><label>實收金額<input name="receivedAmount" type="number" min="0" step="1" /></label>
+      <label class="payment-confirm"><input name="verified" type="checkbox" />我已在 LINE Pay 核對收款人、交易編號及 NT$${r.amount.toLocaleString('en-US')} 到款</label>
       <label>核款說明（會員看得到）<textarea name="note" required maxlength="300"></textarea></label><button class="primary-button" type="submit" value="approve">確認到款並開通</button> <button class="secondary-button" type="submit" value="reject">未通過，請會員核對</button><p role="alert" data-review-error></p></form>`:''}
       <button class="secondary-button" type="button" data-payment-audit="${r.id}">核款操作紀錄</button><pre data-payment-log></pre></article>`).join('')||'<p>此狀態沒有回報。</p>';
     if(result.nextCursor){const button=document.createElement('button');button.className='secondary-button';button.type='button';button.textContent='下一頁';button.onclick=()=>loadManualPaymentAdmin(result.nextCursor);root.append(button);}
     root.querySelectorAll('.manual-review-form').forEach(form=>form.onsubmit=async e=>{
       e.preventDefault();const action=e.submitter.value, fields=form.elements;
       const body={action,note:fields.note.value,verifiedReference:fields.verifiedReference.value,receivedAmount:Number(fields.receivedAmount.value),verified:fields.verified.checked};
-      if(action==='approve'&&(!body.verified||!body.verifiedReference.trim()||body.receivedAmount!==300)){form.querySelector('[data-review-error]').textContent='請核對實際到款、交易編號與 NT$300，再勾選確認。';return;}
+      if(action==='approve'&&(!body.verified||!body.verifiedReference.trim()||body.receivedAmount!==Number(form.dataset.amount))){form.querySelector('[data-review-error]').textContent='請核對實際到款、交易編號與應付金額，再勾選確認。';return;}
       form.querySelectorAll('button').forEach(b=>b.disabled=true);
       try{await apiRequest('/api/admin/manual-payments/'+form.dataset.request,{method:'PATCH',body:JSON.stringify(body)});await loadManualPaymentAdmin(before);await loadMemberAdmin();}
       catch(error){form.querySelector('[data-review-error]').textContent=error.message;form.querySelectorAll('button').forEach(b=>b.disabled=false);}

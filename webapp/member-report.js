@@ -221,6 +221,19 @@ function personalizedActions(report) {
   const simulation=buildSimulation(profile,holdings),breakdown=calculateBreakdown(profile,holdings);
   const report={cashflowPeriod,cashflow,profile,holdings,breakdown,simulation,gap:retirementGap(profile,simulation),stress:dividendStress(profile,holdings),highDividendRatio:highDividendDependency(holdings),overlap:{score:null}};
   report.allocations=allocationRecommendations(report);report.actions=personalizedActions(report);report.calendar=buildCalendar(profile,holdings);
+  // Detail comparisons use the authenticated ledger contribution, plus the three selectable amounts.
+  const years = state.simulationYears;
+  state.simulationYears = Math.max(0,85-Math.floor(profile.age));
+  report.planningSeries = {};
+  for(const amount of new Set([profile.monthlyInvestment,2000,5000,8000])){
+    report.planningSeries[amount] = buildSimulation({...profile,monthlyInvestment:amount},holdings).map(({asset})=>({asset}));
+  }
+  state.simulationYears = years;
+  // Keep the booked balance stress test separate from the forward dividend estimate.
+  const monthlyDividend=annualDividend(holdings)/12;
+  const available=investableCashflow({...profile,monthlyIncome:Number(cashflow.income||0)});
+  report.planningStress = {monthlyDividend,baseSurplus:available+monthlyDividend,
+    cut30:available+monthlyDividend*.7,cut50:available+monthlyDividend*.5};
   report.assumptions=[`收支期間 ${cashflowPeriod}，依實際記帳；月曆配息事件未加回結餘。`,'壓力試算以已記錄結餘扣除估算配息的減少額。','沿用既有規則式試算；不代表保證報酬。','配息依輸入殖利率估算，缺資料不代表零配息。','月曆採已有官方配息紀錄及買入批次推算單位，並非未來公告。'];
   report.yieldCoverage={known:holdings.filter(h=>h.dividendYield!==null).length,total:holdings.length};
   if (!cashflow.hasData) {

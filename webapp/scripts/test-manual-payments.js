@@ -12,15 +12,20 @@ async function request(route,user,method='GET',body,headers={}){const r=await fe
 function status(r,n){assert.equal(r.status,n,JSON.stringify(r.body));checks++;return r.body;}
 function equal(a,b,msg){assert.deepEqual(a,b,msg);checks++;}
 const pathMe='/api/users/me/manual-payment', adminPath='/api/admin/manual-payments';
-const claim={payer:'虛構付款人',reference:'SYNTHETIC-001',paidAt:new Date(Date.now()-60000).toISOString(),amount:300,confirmed:true};
-const approve={action:'approve',note:'合成收款紀錄已核對',verified:true,receivedAmount:300,verifiedReference:'SYNTHETIC-001'};
+const claim={payer:'虛構付款人',reference:'SYNTHETIC-001',paidAt:new Date(Date.now()-60000).toISOString(),amount:1500,confirmed:true};
+const approve={action:'approve',note:'合成收款紀錄已核對',verified:true,receivedAmount:1500,verifiedReference:'SYNTHETIC-001'};
 async function main(){try{
   let ready=false;for(let i=0;i<80;i++){try{if((await fetch(base+'/api/health')).ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}assert.ok(ready,errors);
-  status(await request(pathMe,null),401);status(await request(pathMe,null,'POST',{}),401);status(await request(adminPath,1),403);
-  status(await request(pathMe,1,'POST',{}, {Origin:'https://invalid.test'}),403);
-  const initial=status(await request(pathMe,1),200);equal(initial.product.amount,300);equal(initial.product.recipient,'chendino080077');equal(initial.request,null);
-  const id=status(await request(pathMe,1,'POST',{userId:users[2].id,amount:1}),201).request.id;
-  equal(status(await request(pathMe,1,'POST',{}),201).request.id,id,'creation retry returns same open request');
+  status(await request(pathMe,null),401);status(await request(pathMe,null,'POST',{quotedAmount:1500}),401);status(await request(adminPath,1),403);
+  status(await request(pathMe,1,'POST',{quotedAmount:1500}, {Origin:'https://invalid.test'}),403);
+  const initial=status(await request(pathMe,1),200);equal(initial.product.amount,1500);equal(initial.product.recipient,'chendino080077');equal(initial.request,null);
+  status(await request(pathMe,1,'POST',{}),409);
+  status(await request(pathMe,1,'POST',{quotedAmount:300}),409);
+  const id=status(await request(pathMe,1,'POST',{quotedAmount:1500,userId:users[2].id,amount:1}),201).request.id;
+  status(await request(pathMe,1),409);
+  status(await request(pathMe+'?quotedAmount=300',1),409);
+  equal(status(await request(pathMe+'?quotedAmount=1500',1),200).request.amount,1500);
+  equal(status(await request(pathMe,1,'POST',{quotedAmount:1500}),201).request.id,id,'creation retry returns same open request');
   equal(store.manualPaymentState(users[2].id).request,null,'forged userId ignored');
   status(await request(`${pathMe}/${id}/submit`,2,'POST',claim),404);
   status(await request(`${pathMe}/${id}/submit`,1,'POST',{...claim,amount:1}),400);
@@ -38,7 +43,7 @@ async function main(){try{
   equal(store.memberAccess(users[1].id).fullReport,true);equal(store.memberAccess(users[1].id).expiresAt,null);
   equal(store.memberAudit(users[0].id,users[1].id).length,1,'idempotent grant audit');
   equal(status(await request(`${adminPath}/${id}/audit`,0),200).audit.map(a=>a.action),['created','submitted','approved']);
-  status(await request(`${adminPath}/${id}/audit`,2),403);status(await request(pathMe,1,'POST',{}),409);
+  status(await request(`${adminPath}/${id}/audit`,2),403);status(await request(pathMe,1,'POST',{quotedAmount:1500}),409);
   const profile={monthlyIncome:42000,fixedExpense:12000,cashSavings:120000,age:35};
   const body={checkType:'cashflow',consent:{accepted:true,acceptedAt:new Date().toISOString()},input:{profile,holdings:[]},report:{score:70}};
   const report=status(await request('/api/reports',1,'POST',body),201).report;equal(report.entitlements.includes('full_report'),true);
@@ -50,21 +55,35 @@ async function main(){try{
   equal(full1.cashflow.income,42000);equal(full2.cashflow.expense,230,'updated ledger flows into purchased report');
   store.deleteReportForUser(report.id,users[1].id);equal(store.memberAccess(users[1].id).fullReport,true,'access survives deleting report');
   const old=sessions[1];sessions[1]=store.createUserSession(users[1].id);equal(status(await request(pathMe,1),200).access.fullReport,true);sessions[1]=old;
-  const bobId=status(await request(pathMe,2,'POST',{}),201).request.id;status(await request(`${pathMe}/${bobId}/submit`,2,'POST',claim),200);
+  const bobId=status(await request(pathMe,2,'POST',{quotedAmount:1500}),201).request.id;status(await request(`${pathMe}/${bobId}/submit`,2,'POST',claim),200);
   status(await request(`${adminPath}/${bobId}`,0,'PATCH',{...approve,verifiedReference:' synthetic-001 '}),409);equal(store.memberAccess(users[2].id).fullReport,false);
   status(await request(`${adminPath}/${bobId}`,0,'PATCH',{action:'reject',note:'交易編號與既有收款重複，請核對'}),200);
   equal(status(await request(pathMe,2),200).request.status,'rejected');
   status(await request(`${pathMe}/${bobId}/submit`,2,'POST',claim),409);
-  const bobNew=status(await request(pathMe,2,'POST',{}),201).request.id;assert.notEqual(bobNew,bobId);checks++;
+  const bobNew=status(await request(pathMe,2,'POST',{quotedAmount:1500}),201).request.id;assert.notEqual(bobNew,bobId);checks++;
   store.setMemberAccess(users[0].id,users[1].id,false,'合成撤銷');
   status(await request(`${adminPath}/${id}`,0,'PATCH',approve),200);equal(store.memberAccess(users[1].id).fullReport,false,'old approval cannot reverse a later revocation');
   store.deleteUserAccount(users[1].id);
   status(await request(`${pathMe}/${bobNew}/submit`,2,'POST',claim),200);
   status(await request(`${adminPath}/${bobNew}`,0,'PATCH',approve),409);equal(store.memberAccess(users[2].id).fullReport,false,'deleted account cannot enable reusing a verified transfer');
   const reopened=createStore();equal(reopened.manualPaymentState(users[2].id).request.status,'pending');reopened.close();
+  // An already-issued transfer keeps its quoted amount after the price change.
+  const legacyDb=new (require('node:sqlite').DatabaseSync)(path.join(dataDir,'customers.sqlite'));
+  const legacyId='MP'+'A'.repeat(24),now=new Date().toISOString();
+  legacyDb.prepare("INSERT INTO manual_payment_requests(id,user_id,amount,status,created_at,updated_at) VALUES (?,?,300,'awaiting_payment',?,?)").run(legacyId,users[3].id,now,now);
+  legacyDb.close();
+  equal(status(await request(pathMe,3,'POST',{quotedAmount:1500}),201).request.id,legacyId);
+  equal(status(await request(pathMe,3),200).request.amount,300);
+  status(await request(`${pathMe}/${legacyId}/submit`,3,'POST',claim),400);
+  status(await request(`${pathMe}/${legacyId}/submit`,3,'POST',{...claim,amount:300}),200);
+  status(await request(`${adminPath}/${legacyId}`,0,'PATCH',approve),400);
+  status(await request(`${adminPath}/${legacyId}`,0,'PATCH',{...approve,receivedAmount:300}),409);
+  status(await request(`${adminPath}/${legacyId}`,0,'PATCH',{...approve,receivedAmount:300,verifiedReference:'LEGACY-3'}),200);
+  equal(store.memberAccess(users[3].id).fullReport,true);
+  equal(store.manualPaymentAudit(users[0].id,legacyId).map(a=>a.action),['submitted','approved']);
   const qr=await request('/assets/linepay-personal-qr.jpg');status(qr,200);equal(qr.headers.get('content-type'),'image/jpeg');
   status(await request('/manual-payments.js'),404);status(await request('/scripts/preview-stage2.js'),404);
-  const health=status(await request('/api/health'),200);equal(health.payment.prices.fullReport,300);equal(health.payment.manualTransfer.automaticActivation,false);
+  const health=status(await request('/api/health'),200);equal(health.payment.prices.fullReport,1500);equal(health.payment.manualTransfer.automaticActivation,false);
   console.log(JSON.stringify({ok:true,checks,externalPayments:0,scope:'isolated synthetic HTTP/store: ownership, no premature access, atomic and idempotent approval, duplicate reference after deletion, rejection, updated report and persistent membership'}));
 }finally{child.kill();if(child.exitCode===null)await new Promise(r=>child.once('exit',r));store.close();}}
 main().catch(e=>{console.error(e.stack);process.exitCode=1;});

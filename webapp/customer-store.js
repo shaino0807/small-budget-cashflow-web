@@ -271,6 +271,7 @@ function initialize() {
     db.exec("ALTER TABLE orders ADD COLUMN status_token_hash TEXT");
   }
   const ledgerColumns = db.prepare("PRAGMA table_info(line_ledger_entries)").all().map((row) => row.name);
+  if (!ledgerColumns.includes("checked_at")) db.exec("ALTER TABLE line_ledger_entries ADD COLUMN checked_at TEXT");
   if (!ledgerColumns.includes("updated_at")) {
     db.exec("ALTER TABLE line_ledger_entries ADD COLUMN updated_at TEXT");
     db.prepare("UPDATE line_ledger_entries SET updated_at = created_at WHERE updated_at IS NULL").run();
@@ -407,6 +408,53 @@ function publicReport(row, entitlements = []) {
   };
 }
 
+// Rows are scoped to one account and one Taipei month before entering this function.
+// The encrypted notes are decoded only for a text search or the page being returned.
+function monthlyPage(rows, filters, revision, readEntry) {
+  const {month, type='', category='', search='', unchecked=false, oldest=false, offset=0, limit=40} = filters;
+  if (![type,category,search].every(x=>typeof x==='string' && x.length<=200) ||
+      (type && !lineLedgerTypes.includes(type)) || typeof unchecked!=='boolean' || typeof oldest!=='boolean' ||
+      !Number.isSafeInteger(offset) || offset<0 || !Number.isInteger(limit) || limit<1 || limit>100) {
+    throw new Error('明細查詢條件不正確');
+  }
+  if (filters.revision && filters.revision!==revision) {
+    throw Object.assign(new Error('本月紀錄已有變動，請重新整理明細。'),{statusCode:409});
+  }
+  const term=search.trim().normalize('NFKC').toLowerCase();
+  const numeric=/^[\d,]+$/.test(term) ? term.replaceAll(',','') : '';
+  const dates={}, categories=new Set(), matches=[];
+  let checked=0;
+  if(oldest) rows.reverse();
+  for (const row of rows) {
+    const day=new Date(Date.parse(row.occurred_at)+8*3600000).toISOString().slice(0,10);
+    const daily=dates[day] ||= {income:0,expense:0,investment:0,investment_income:0,count:0};
+    daily[row.entry_type]+=row.amount;
+    daily.count++;
+    if(row.checked_at)checked++;
+    const label=monthCategory(row.entry_type,row.category);
+    categories.add(label);
+    if((unchecked && row.checked_at)||(type && row.entry_type!==type)||(category && label!==category))continue;
+    let entry;
+    if(term){
+      entry=readEntry(row);
+      if(![entry.note,entry.ticker,label,day].some(v=>String(v||'').normalize('NFKC').toLowerCase().includes(term))
+          && !(numeric && String(entry.amount)===numeric)) continue;
+    }
+    matches.push({row,entry,day});
+  }
+  const start=Math.min(offset,Math.floor(Math.max(0,matches.length-1)/limit)*limit);
+  const entries=matches.slice(start,start+limit).map(({row,entry,day})=>({...entry||readEntry(row),day}));
+  return {month,revision,total:rows.length,checked,matched:matches.length,offset:start,limit,
+    entries,dates,categories:[...categories].sort((a,b)=>a.localeCompare(b,'zh-Hant'))};
+}
+function monthCategory(type,category){
+  const value=String(category||'').trim();
+  if(type==='expense') return value==='餐飲'?'伙食':value||'其他支出';
+  if(type==='income') return ['固定收入','月薪','薪水'].includes(value)?'本薪':!value||value==='收入'?'其他收入':value;
+  return value||'未分類';
+}
+
+
 function createStore() {
   const db = initialize();
   db.exec(`CREATE TABLE IF NOT EXISTS member_access (
@@ -531,6 +579,7 @@ function createStore() {
     return {
       id: row.id,
       type: row.entry_type,
+      checked: Boolean(row.checked_at),
       amount: Number(row.amount || 0),
       category: row.category,
       ticker: row.ticker,
@@ -897,13 +946,14 @@ function createStore() {
   function lineSummaryByHash(lineUserHash, monthKey = taipeiMonthKey()) {
     const range = taipeiMonthRange(monthKey);
     const rows = db.prepare(`
-      SELECT entry_type AS type, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
+      SELECT entry_type AS type, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count, COUNT(checked_at) AS verified
       FROM line_ledger_entries
       WHERE line_user_hash = ? AND occurred_at >= ? AND occurred_at < ?
       GROUP BY entry_type
     `).all(lineUserHash, range.start, range.end);
     const summary = {
       month: range.monthKey,
+      checkedCount: rows.reduce((n,row)=>n+Number(row.verified),0),
       income: 0,
       expense: 0,
       investment: 0,
@@ -1607,7 +1657,7 @@ function createStore() {
     if (type === "investment" && ticker) adjustLineHolding(lineUserHash, ticker, amount, now);
     db.prepare(`
       UPDATE line_ledger_entries
-      SET entry_type = ?, amount = ?, category = ?, ticker = ?, occurred_at = ?, updated_at = ?, note_cipher = ?
+      SET entry_type = ?, amount = ?, category = ?, ticker = ?, occurred_at = ?, updated_at = ?, checked_at = NULL, note_cipher = ?
       WHERE id = ? AND line_user_hash = ?
     `).run(type, amount, category, ticker, occurred.toISOString(), now, noteCipher, entryId, lineUserHash);
     rebuildLineProfileByHash(lineUserHash);
@@ -1785,14 +1835,54 @@ function createStore() {
     return addLineLedgerEntryByHash({ lineUserHash: memberLineUserHash(userId), ...entry });
   }
 
-  function updateLineLedgerEntryForUser({ userId, entryId, patch }) {
-    const lineUserHash = memberLineUserHash(userId);
-    return immediateTransaction(() => updateLineLedgerEntryByHash({ lineUserHash, entryId, patch }));
+  function monthEntriesForUser(userId, filters={}) {
+    const owner=memberLineUserHash(userId);
+    if(!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(filters.month||''))throw new Error('請選擇正確月份');
+    const range=taipeiMonthRange(filters.month);
+    const rows=db.prepare(`SELECT id,entry_type,amount,category,ticker,occurred_at,created_at,updated_at,checked_at,note_cipher
+      FROM line_ledger_entries WHERE line_user_hash=? AND occurred_at>=? AND occurred_at<?
+      ORDER BY occurred_at DESC, created_at DESC, rowid ASC`).all(owner,range.start,range.end);
+    const revision=crypto.createHash('sha256').update(JSON.stringify(rows.map(r=>[r.id,r.updated_at,r.checked_at]))).digest('hex');
+    return monthlyPage(rows,filters,revision,publicLineEntry);
   }
 
-  function deleteLineLedgerEntryForUser({ userId, entryId }) {
+  function requireCurrentEntry(owner,entryId,expected) {
+    const row=db.prepare('SELECT * FROM line_ledger_entries WHERE line_user_hash=? AND id=?').get(owner,entryId);
+    if(!row)throw Object.assign(new Error('找不到這筆紀錄，請重新整理明細。'),{statusCode:404});
+    if(expected!==undefined && expected!==(row.updated_at||row.created_at)){
+      throw Object.assign(new Error('這筆紀錄已變更，請重新整理後核對。'),{statusCode:409});
+    }
+    return row;
+  }
+
+  function checkMonthEntry({userId,entryId,checked,version}) {
+    if(typeof checked!=='boolean'||typeof version!=='string'||!version)throw new Error('請確認核對狀態及紀錄版本');
+    const owner=memberLineUserHash(userId);
+    return immediateTransaction(()=>{
+      const row=requireCurrentEntry(owner,entryId,version);
+      if(Boolean(row.checked_at)!==checked){
+        db.prepare('UPDATE line_ledger_entries SET checked_at=? WHERE line_user_hash=? AND id=?')
+          .run(checked?new Date().toISOString():null,owner,entryId);
+      }
+      return {id:entryId,checked};
+    });
+  }
+
+
+  function updateLineLedgerEntryForUser({ userId, entryId, patch, version }) {
     const lineUserHash = memberLineUserHash(userId);
-    return immediateTransaction(() => deleteLineLedgerEntryByHash({ lineUserHash, entryId }));
+    return immediateTransaction(() => {
+      if (version!==undefined) requireCurrentEntry(lineUserHash,entryId,version);
+      return updateLineLedgerEntryByHash({ lineUserHash, entryId, patch });
+    });
+  }
+
+  function deleteLineLedgerEntryForUser({ userId, entryId, version }) {
+    const lineUserHash = memberLineUserHash(userId);
+    return immediateTransaction(() => {
+      if (version!==undefined) requireCurrentEntry(lineUserHash,entryId,version);
+      return deleteLineLedgerEntryByHash({ lineUserHash, entryId });
+    });
   }
 
   function updateLineProfileForUser({ userId, profile }) {
@@ -1907,6 +1997,8 @@ function createStore() {
     };
     const fields = ["monthlyIncome", "fixedExpense", "insuranceExpense", "loanExpense", "cashSavings", "monthlyInvestment", "age", "retirementMonthlyNeed"];
     const profile = Object.fromEntries(fields.map((field) => [field, numeric(settings.profile[field])]));
+    const retirementAge = Number(settings.profile.retirementAge);
+    if (Number.isInteger(retirementAge) && retirementAge > profile.age && retirementAge <= 85) profile.retirementAge = retirementAge;
     const monthlyCashflows = {};
     for (let month = 1; month <= 12; month++) {
       monthlyCashflows[month] = Object.fromEntries(["monthlyIncome", "fixedExpense", "insuranceExpense", "loanExpense", "monthlyInvestment"].map((field) => {
@@ -2350,6 +2442,8 @@ function createStore() {
     getLineReportSummary,
     lineCashflowForReport,
     lineCashflowForUser,
+    monthEntriesForUser,
+    checkMonthEntry,
     lineLedgerSummary,
     lineLedgerEntries,
     lineDeleteCandidates,

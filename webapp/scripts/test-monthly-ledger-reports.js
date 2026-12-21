@@ -77,4 +77,25 @@ test('a recorded zero balance remains zero and malformed report months are rejec
   assert.throws(()=>calculate({profile,holdings:[],cashflowMonth:'2026-13'}),/月份/);
 });
 
+test('retirement scenarios start at current holdings plus one quarter of cash, add year-end contributions, exclude booked dividends from the forward estimate',()=>{
+  const month='2026-03';
+  for (const [type,amount] of [['income',50000],['expense',25000],['investment',5000],['investment_income',420]]) entry(type,amount,month);
+  const settings={profile:{...profile,retirementAge:63},holdings:[]};
+  store.saveFinancialSettings({userId:user.id,settings});
+  const summary=store.lineCashflowForUser(user.id,month);
+  assert.equal(summary.financialSettings.profile.retirementAge,63);
+  const r=reportFor(summary,[{ticker:'0050',amount:150000,dividendYield:3}]);
+  assert.equal(r.cashflow.remaining,20420);
+  assert.equal(r.planningStress.baseSurplus,20375);
+  assert.equal(r.planningStress.cut50,20187.5);
+  assert.equal(r.planningSeries[5000].length,50);
+  for(const amount of [2000,5000,8000]){
+    const year=30, multiplier=1.0325**year;
+    const expected=180000*multiplier+amount*12*(multiplier-1)/.0325;
+    assert.ok(Math.abs(r.planningSeries[amount][year-1].asset-expected)<0.01);
+  }
+  assert.equal(r.simulation.length,20);
+  assert.equal(r.planningSeries[5000][19].asset,r.simulation[19].asset);
+});
+
 test.after(()=>store.close());

@@ -65,7 +65,7 @@
           </div>
           <img class="journal-hero-photo" data-animate src="./assets/journal-home.png" width="2048" height="768" fetchpriority="high" alt="暖陽灑進閱讀角落，木桌上放著陶杯、茶壺與書本" />
           <div class="journal-invitation" data-animate>
-            <div><h3>每個月都有收入，為什麼還是存不下錢？</h3><p>從每月收支開始，找出金錢的去向，留一點空間給想過的生活。</p></div>
+            <div><h3>每個月都有收入，<wbr>為什麼還是存不下錢？</h3><p>從每月收支開始，找出金錢的去向，留一點空間給想過的生活。</p></div>
             <a class="primary-button journal-cta" href="#quickCheckPanel" data-start-finances>開始整理我的收支<img src="./assets/icons/arrow-right.svg" alt="" width="20" height="20" /></a>
           </div>
         </section>
@@ -333,7 +333,7 @@
           <div>
             <span class="dashboard-period" id="dashboardPeriod">本月</span>
             <h2 id="dashboardTitle">本月總覽</h2>
-            <p>看看這個月的收入、支出與剩餘。</p>
+            <p>依實際記帳更新</p>
           </div>
           <button class="secondary-button mini-button" id="refreshDashboardBtn" type="button" aria-label="重新整理本月總覽">更新</button>
         </div>
@@ -447,9 +447,10 @@
         <div class="section-title">
           <div>
             <h2 id="freeTitle">我的報告</h2>
-            <p>檢視財務分數、本月現金流與三項優先行動，評估是否需要進一步分析。</p>
+            <p>從收支看現況，再為未來留一點空間。</p>
           </div>
         </div>
+        <div class="warm-report" id="journalReport"></div>
         <div id="freeReport" class="report-layout"></div>
       </section>
 
@@ -457,7 +458,7 @@
         <div class="section-title">
           <div>
             <h2 id="upgradeTitle">專業分析方案</h2>
-            <p>完整報告 NT$499；一對一諮詢總費用 NT$1,500，訂金 NT$200 已包含在總費用內。</p>
+            <p>完整財務報告 NT$1,500，含財務健檢與未來規劃詳細版。</p>
           </div>
           <button class="secondary-button mini-button" data-upgrade-back type="button">返回上一頁</button>
         </div>
@@ -479,6 +480,7 @@
             <button class="secondary-button" data-goto="calendarView" type="button">現金流月曆</button>
           </div>
         </div>
+        <div class="warm-report" id="journalDetails"></div>
         <div id="paidReport" class="report-layout"></div>
       </section>
 

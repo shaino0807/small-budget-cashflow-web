@@ -315,7 +315,7 @@ async function main() {
         headerHeight: Math.round(document.querySelector(".brand-nav")?.getBoundingClientRect().height || 0),
         heroFontSize: parseFloat(getComputedStyle(document.querySelector("#landingTitle")).fontSize),
         heroImageLoaded: document.querySelector(".journal-hero-photo")?.complete && document.querySelector(".journal-hero-photo")?.naturalWidth > 0,
-        contactReadable: [...document.querySelectorAll(".final-cta .contact-card")].every(e => getComputedStyle(e).color === "rgb(36, 69, 59)" && getComputedStyle(e).opacity === "1"),
+        contactReadable: [...document.querySelectorAll(".final-cta .contact-card")].every(e => getComputedStyle(e).color === "rgb(80, 52, 35)" && getComputedStyle(e).opacity === "1"),
         bodyOverflow: Math.max(0, document.body.scrollWidth - document.documentElement.clientWidth)
       };
     })()`);
@@ -590,10 +590,14 @@ async function main() {
       })()`
     });
     await wait(350);
-    await send(ws, "Runtime.evaluate", {expression: `document.querySelector('#dashboardRecentEntries > details > summary').click()`});
+    await send(ws, "Runtime.evaluate", {expression: `document.querySelector('#dashboardContent .journal-categories > summary').click()`});
     const dashboard = await evalValue(ws, `(() => ({
       activeView: document.querySelector(".view.is-active")?.id,
-      period: document.querySelector("#dashboardPeriod")?.textContent || "",
+      selectedMonth: document.querySelector('#summaryMonth')?.value,
+      quickAdd: !!document.querySelector('#ledgerSentence'),
+      amountPreview: journalParse('早餐 65',journalToday()).amount,
+      transferGuard: Boolean(journalParse('轉帳給自己5000',journalToday()).error),
+      period: document.querySelector("#dashboardContent .report-cashflow-grid article:last-child span")?.textContent || "",
       income: document.querySelector('#dashboardContent .report-cashflow-grid article:nth-child(1) strong')?.textContent || "",
       investmentIncome: document.querySelector('#dashboardContent .report-cashflow-summary')?.textContent || "",
       expense: document.querySelector('#dashboardContent .report-cashflow-grid article:nth-child(2) strong')?.textContent || "",
@@ -602,12 +606,12 @@ async function main() {
       budgetRemaining: document.querySelector('.dashboard-budget-comparison > div:nth-child(1) strong')?.textContent || "",
       actualRemaining: document.querySelector('.dashboard-budget-comparison > div:nth-child(2) strong')?.textContent || "",
       variance: document.querySelector('.dashboard-budget-comparison > div:nth-child(3) strong')?.textContent || "",
-      recentEntries: document.querySelectorAll("#dashboardRecentEntries .journal-ledger tbody tr").length,
-      recentAmounts: [...document.querySelectorAll("#dashboardRecentEntries .journal-ledger tbody tr td:nth-child(3)")].map((item) => item.textContent || ""),
+      recentEntries: document.querySelectorAll("#dashboardContent .journal-lines > li").length,
+      recentAmounts: [...document.querySelectorAll("#dashboardContent .journal-lines > li > b")].map((item) => item.textContent || ""),
       reminderCount: document.querySelectorAll("#dashboardContent .report-cashflow-summary > p").length,
-      categoryBreakdowns: document.querySelectorAll("#dashboardRecentEntries .ledger-breakdowns details").length,
-      expenseCategorySummaryRows: document.querySelectorAll("#dashboardRecentEntries .expense-category-bar").length,
-      expenseCategorySummaryText: document.querySelector("#dashboardRecentEntries .expense-category-overview")?.innerText || "",
+      categoryBreakdowns: document.querySelectorAll("#dashboardContent .journal-categories .ledger-breakdowns details").length,
+      expenseCategorySummaryRows: document.querySelectorAll("#dashboardContent .journal-categories .expense-category-bar").length,
+      expenseCategorySummaryText: document.querySelector("#dashboardContent .journal-categories .expense-category-overview")?.innerText || "",
       budgetComparison: document.querySelectorAll(".dashboard-budget-comparison > div").length,
       bottomNavCount: document.querySelectorAll(".member-nav-item").length,
       bottomNavDisplay: getComputedStyle(document.querySelector(".member-bottom-nav")).display,
@@ -661,7 +665,7 @@ async function main() {
           metrics: [...document.querySelectorAll('#dashboardContent .report-cashflow-grid strong')].map((item) => item.textContent || ""),
           actualRemaining: document.querySelector('.dashboard-budget-comparison > div:nth-child(2) strong')?.textContent || "",
           variance: document.querySelector('.dashboard-budget-comparison > div:nth-child(3) strong')?.textContent || "",
-          ledgerStatus: document.querySelector('#dashboardRecentEntries > p:last-child')?.textContent || ""
+          ledgerStatus: document.querySelector('#dashboardContent .journal-history > p:last-child')?.textContent || ""
         };
         state.reportMeta.lineSummary = {
           ...savedSummary,
@@ -676,11 +680,12 @@ async function main() {
         };
         renderDashboard();
         window.__expenseOnlyDashboard = {
+          remaining: document.querySelector('#dashboardContent .report-cashflow-grid article:last-child strong')?.textContent,
           income: document.querySelector('#dashboardContent .report-cashflow-grid article:nth-child(1) strong')?.textContent || "",
           incomeNote: document.querySelector('#dashboardContent .report-cashflow-summary > p')?.textContent || "",
           variance: document.querySelector('.dashboard-budget-comparison > div:nth-child(3) strong')?.textContent || "",
           varianceNote: document.querySelector('.dashboard-budget-comparison > div:nth-child(3) small')?.textContent || "",
-          categoryRows: document.querySelectorAll('#dashboardRecentEntries .expense-category-bar').length
+          categoryRows: document.querySelectorAll('#dashboardContent .journal-categories .expense-category-bar').length
         };
         state.reportMeta.lineSummary = savedSummary;
         renderDashboard();
@@ -1072,8 +1077,8 @@ async function main() {
         ["freeReport.cashflowMetricCount === 3", Boolean(freeReport.cashflowMetricCount === 3)] ,
         ["freeReport.upgradeButtonCount === 1", Boolean(freeReport.upgradeButtonCount === 1)] ,
         ["freeReport.scoreOrder >= 0", Boolean(freeReport.scoreOrder >= 0)] ,
-        ["freeReport.cashflowOrder > freeReport.scoreOrder", Boolean(freeReport.cashflowOrder > freeReport.scoreOrder)] ,
-        ["freeReport.actionsOrder > freeReport.cashflowOrder", Boolean(freeReport.actionsOrder > freeReport.cashflowOrder)] ,
+        ["freeReport.cashflowOrder === 0 && freeReport.scoreOrder > freeReport.cashflowOrder", Boolean(freeReport.cashflowOrder === 0 && freeReport.scoreOrder > freeReport.cashflowOrder)] ,
+        ["freeReport.actionsOrder > freeReport.scoreOrder", Boolean(freeReport.actionsOrder > freeReport.scoreOrder)] ,
         ["freeReport.upgradeOrder > freeReport.actionsOrder", Boolean(freeReport.upgradeOrder > freeReport.actionsOrder)] ,
         ["freeReport.detailPanelShadow === \"none\"", Boolean(freeReport.detailPanelShadow === "none")] ,
         ["freeReport.bodyOverflow === 0", Boolean(freeReport.bodyOverflow === 0)] ,
@@ -1109,14 +1114,19 @@ async function main() {
         ["dashboard.activeBottomLabel === \"本月總覽\"", Boolean(dashboard.activeBottomLabel === "本月總覽")] ,
         ["dashboard.headerHeight <= 66", Boolean(dashboard.headerHeight <= 66)] ,
         ["dashboard.bodyOverflow === 0", Boolean(dashboard.bodyOverflow === 0)] ,
-        ["emptyActualDashboard.status.includes('記下第一筆收支')", Boolean(emptyActualDashboard.status.includes('記下第一筆收支'))] ,
+        ["emptyActualDashboard.status.includes('記下第一筆')", Boolean(emptyActualDashboard.status.includes('記下第一筆'))] ,
         ["emptyActualDashboard.metrics.length === 3", Boolean(emptyActualDashboard.metrics.length === 3)] ,
         ["emptyActualDashboard.metrics.every(value=>value==='—')", Boolean(emptyActualDashboard.metrics.every(value=>value==='—'))] ,
         ["emptyActualDashboard.actualRemaining === '' && emptyActualDashboard.variance === ''", Boolean(emptyActualDashboard.actualRemaining === '' && emptyActualDashboard.variance === '')] ,
-        ["emptyActualDashboard.ledgerStatus.includes('還沒有記帳')", Boolean(emptyActualDashboard.ledgerStatus.includes('還沒有記帳'))] ,
-        ["/0/.test(expenseOnlyDashboard.income)", Boolean(/0/.test(expenseOnlyDashboard.income))] ,
-        ["expenseOnlyDashboard.incomeNote.includes('補上收入')", Boolean(expenseOnlyDashboard.incomeNote.includes('補上收入'))] ,
+        ["emptyActualDashboard.ledgerStatus.includes('還沒有紀錄')", Boolean(emptyActualDashboard.ledgerStatus.includes('還沒有紀錄'))] ,
+        ["expenseOnlyDashboard.income === '—'", Boolean(expenseOnlyDashboard.income === '—')] ,
+        ["expenseOnlyDashboard.incomeNote.includes('還沒記收入')", Boolean(expenseOnlyDashboard.incomeNote.includes('還沒記收入'))] ,
         ["expenseOnlyDashboard.variance === '' && expenseOnlyDashboard.varianceNote === ''", Boolean(expenseOnlyDashboard.variance === '' && expenseOnlyDashboard.varianceNote === '')] ,
+        ["expenseOnlyDashboard.remaining === '—'", expenseOnlyDashboard.remaining === '—'],
+        ["dashboard.monthPicker", /^\d{4}-\d{2}$/.test(dashboard.selectedMonth)],
+        ["dashboard.quickAdd", dashboard.quickAdd === true],
+        ["dashboard.amountPreview", dashboard.amountPreview === 65],
+        ["dashboard.transferGuard", dashboard.transferGuard === true],
         ["expenseOnlyDashboard.categoryRows === 2", Boolean(expenseOnlyDashboard.categoryRows === 2)] ,
         ["ledgerNavigation.activeView === \"dashboardView\"", Boolean(ledgerNavigation.activeView === "dashboardView")] ,
         ["ledgerNavigation.activeBottomTabs === 1", Boolean(ledgerNavigation.activeBottomTabs === 1)] ,
@@ -1135,7 +1145,7 @@ async function main() {
         ["headerNavigation.homeButtonCount >= 3", Boolean(headerNavigation.homeButtonCount >= 3)] ,
         ["upgradeNavigation.activeView === \"upgradeView\"", Boolean(upgradeNavigation.activeView === "upgradeView")] ,
         ["upgradeNavigation.backButtonCount === 2", Boolean(upgradeNavigation.backButtonCount === 2)] ,
-        ["JSON.stringify(upgradeNavigation.prices) === JSON.stringify(['NT$0','NT$300'])", Boolean(JSON.stringify(upgradeNavigation.prices) === JSON.stringify(['NT$0','NT$300']))] ,
+        ["JSON.stringify(upgradeNavigation.prices) === JSON.stringify(['NT$0','NT$1,500'])", Boolean(JSON.stringify(upgradeNavigation.prices) === JSON.stringify(['NT$0','NT$1,500']))] ,
         ["!upgradeNavigation.hasFreeActionButton", Boolean(!upgradeNavigation.hasFreeActionButton)] ,
         ["upgradeNavigation.fullReportAction === '查看付款方式與核款進度'", Boolean(upgradeNavigation.fullReportAction === '查看付款方式與核款進度')] ,
         ["upgradeNavigation.lifetimeCopy && upgradeNavigation.consultingPrice && upgradeNavigation.consultationSeparate", Boolean(upgradeNavigation.lifetimeCopy && upgradeNavigation.consultingPrice && upgradeNavigation.consultationSeparate)] ,

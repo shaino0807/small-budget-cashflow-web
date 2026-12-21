@@ -1,4 +1,4 @@
-const cacheName = "cashflow-map-v38-manual-payment";
+const cacheName = "cashflow-map-v41-journal-planning";
 const assets = [
   "./",
   "./index.html",

@@ -186,7 +186,7 @@ const env = {
   LINE_PAY_CHANNEL_SECRET: linePayChannelSecret,
   LINE_PAY_API_BASE_URL: `http://127.0.0.1:${linePayPort}`,
   ECPAY_LEGACY_CALLBACK_ENABLED: "0",
-  FULL_REPORT_PRICE_TWD: "499", // Stale deployment values must not change the agreed NT$300 product.
+  FULL_REPORT_PRICE_TWD: "499", // Stale deployment values must not change the agreed NT$1,500 product.
   CONSULTATION_DEPOSIT_TWD: "200",
   CONSULTATION_FEE_TWD: "1500",
   CONSULTATION_IG_URL: "https://www.instagram.com/chendino080077/"
@@ -284,7 +284,7 @@ async function main() {
       && health.body.payment?.provider === "linepay"
       && health.body.payment?.configured === true
       && health.body.payment?.environment === "sandbox"
-      && health.body.payment?.prices?.fullReport === 300,
+      && health.body.payment?.prices?.fullReport === 1500,
       "LINE Pay readiness health check failed"
     );
     const healthRaw = JSON.stringify(health.body);
@@ -349,7 +349,7 @@ async function main() {
     assert(
       checkout.status === 201
       && checkout.body.order.status === "pending"
-      && checkout.body.order.amount === 300
+      && checkout.body.order.amount === 1500
       && checkout.body.order.provider === "linepay"
       && checkout.body.order.statusToken
       && checkout.body.checkout?.provider === "linepay"
