@@ -2253,6 +2253,7 @@ function renderDashboard() {
   };
   const preview=()=>{
     const raw=sentence.value.trim(), x=journalParse(raw,day);
+    q('#ledgerPreview').classList.remove('entry-alert');
     q('#ledgerPreview').textContent=!raw?`${day} · 試試「薪水 38000」或「昨天捷運 40」`:x.error||`${x.date} · ${({income:'收入',expense:'支出',investment:'投入',investment_income:'流入'})[x.type]} · ${x.category} ${formatMoney(x.amount)}`;
     const hint=journalCategory(fields.namedItem('type').value,fields.namedItem('note').value);
     category.options[0].textContent='自動 · '+hint;
@@ -2358,7 +2359,14 @@ async function saveQuickLedgerEntry(event,day) {
     x={type,note,date,amount:Number(amount),category:category||(!ledgerCategoryOptions[type]?null:journalCategory(type,note))};
   }else{
     x=journalParse(values.get('sentence')||'',day);
-    if(x.error){status.textContent=x.error;q('#ledgerSentence').focus();return;}
+    if(x.error){
+      const hint=q('#ledgerPreview');
+      status.textContent='';
+      hint.textContent=x.error;
+      hint.classList.add('entry-alert');
+      q('#ledgerSentence').focus();
+      return;
+    }
   }
   const {date,...entry}=x;
   entry.occurredAt=date+'T12:00:00+08:00';
@@ -2555,9 +2563,37 @@ function initScrollAnimations() {
   }));
 }
 
+// Keep the destination visible below both sticky navigation rows.
+function stickyHeight() {
+  const height = [q(".app-header"), q("#memberNavigation")].reduce((sum, el) =>
+    sum + (el && ["sticky", "fixed"].includes(getComputedStyle(el).position) ? el.offsetHeight : 0), 0);
+  document.documentElement.style.setProperty("--dock", height + "px");
+  return height;
+}
+
+function alignWorkspace(el, behavior) {
+  if (!el?.getClientRects().length) return;
+  const top = el.getBoundingClientRect().top + window.scrollY - stickyHeight() - 14;
+  window.scrollTo({ top: Math.max(0, top), behavior });
+}
+
+function positionMonthClose() {
+  const summary = q("#dashboardContent .month-close-summary");
+  if (!summary) return;
+  if (window.matchMedia("(max-width: 900px)").matches) {
+    q("#dashboardContent .journal-steps")?.after(summary);
+  } else {
+    q("#dashboardContent .dashboard-secondary-actions")?.before(summary);
+  }
+}
+
 function initStickyNav() {
   const header = q(".app-header");
   if (!header) return;
+  const sizes = new ResizeObserver(stickyHeight);
+  sizes.observe(header);
+  sizes.observe(q("#memberNavigation"));
+  window.matchMedia("(max-width: 900px)").addEventListener("change", positionMonthClose);
   const sync = () => header.classList.toggle("is-scrolled", window.scrollY > 24);
   sync();
   window.addEventListener("scroll", sync, { passive: true });
@@ -3758,7 +3794,9 @@ function renderManualPayment(data) {
         <label class="payment-confirm"><input name="confirmed" type="checkbox" required />我已轉帳 ${quote} 給 chendino080077</label>
         <button class="primary-button" type="submit">送出付款回報</button><p>送出回報不會立即開通，請等待人工核款。</p></form>`:''}
     <p id="manualPaymentError" role="alert"></p><button class="secondary-button" id="manualRefresh" type="button">更新核款進度</button>`;
-  panel.querySelector('h3').focus();
+  q('#manualPaymentOpen').classList.toggle('secondary-open', !!panel.querySelector('.primary-button'));
+  panel.querySelector('h3').focus({preventScroll:true});
+  requestAnimationFrame(()=>alignWorkspace(panel,'instant'));
   q('#manualRefresh').onclick=loadManualPayment;
   const perform=async(button,task)=>{button.disabled=true;try{await task();await loadManualPayment();}catch(e){q('#manualPaymentError').textContent=e.message;button.disabled=false;}};
   if(q('#manualCreate'))q('#manualCreate').onclick=e=>perform(e.currentTarget,()=>apiRequest('/api/users/me/manual-payment',{method:'POST',body:JSON.stringify({quotedAmount:fullReportPriceTwd})}));
@@ -4263,13 +4301,13 @@ function drawSimulationChart(rows) {
 function renderCalendar() {
   if (!state.paidUnlocked || !premiumData) {q('#cashflowCalendar').innerHTML=premiumPlaceholderHtml();bindGotoButtons();return;}
   q('#cashflowCalendar').innerHTML = `<p>實際記帳 · ${escapeHtml(premiumData.cashflowPeriod || '')}</p>` + latestReport.calendar.map(month => `
-    <article class="calendar-card ${month.status}"><h3>${escapeHtml(month.monthKey || month.month)}</h3>
+    <article class="calendar-card ${month.status}${[month.income,month.expenses,month.investment,month.investable].every(value=>value==null)?' quiet-month':''}${month.monthKey===q('#summaryMonth')?.value?' current-month':''}"><h3>${escapeHtml(month.monthKey || month.month)}</h3>
       <div class="kv"><span>收入與投資流入</span><strong>${month.income == null ? '—' : formatMoney(month.income)}</strong></div>
       <div class="kv"><span>生活支出</span><strong>${month.expenses == null ? '—' : formatMoney(month.expenses)}</strong></div>
       <div class="kv"><span>投入投資</span><strong>${month.investment == null ? '—' : formatMoney(month.investment)}</strong></div>
       <div class="kv"><span>本月結餘</span><strong>${month.investable == null ? '—' : formatMoney(month.investable)}</strong></div>
       ${month.dividendEvents.length ? `<details><summary>預計配息事件</summary><ul>${month.dividendEvents.map(item=>`<li>${escapeHtml(item.ticker)} ${escapeHtml(item.payDate)} 每單位 ${item.amountPerUnit}</li>`).join('')}</ul><p>依公告與持有單位估算；結餘採實際入帳紀錄。</p></details>` : ''}
-      <p>${escapeHtml(month.reminder || '')}</p>
+      <p class="${!month.reminder||month.reminder==='—'?'empty-reminder':''}">${escapeHtml(month.reminder || '')}</p>
     </article>`).join('');
 }
 
@@ -4410,9 +4448,13 @@ function syncMemberBottomNav() {
 
 function scrollToWorkspaceSection(sectionId) {
   if (!sectionId) return;
-  window.setTimeout(() => {
-    q(`#${sectionId}`)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
-  }, 180);
+  requestAnimationFrame(() => {
+    const section = document.getElementById(sectionId);
+    if (!section?.getClientRects().length) return;
+    const heading = section.querySelector("h2,h3");
+    if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+    alignWorkspace(section, window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth");
+  });
 }
 
 function syncViewUrl(viewId, sectionId, mode='push') {
@@ -4488,7 +4530,8 @@ async function goTo(viewId, sectionId = "", memberNav = "", options = {}) {
   const heading = document.querySelector(`#${viewId} h2`);
   if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
   if (viewId === "simulationView") requestAnimationFrame(() => drawSimulationChart(latestReport.simulation));
-  window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  if (sectionId) scrollToWorkspaceSection(sectionId);
+  else window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 }
 
 function returnFromUpgrade() {
@@ -4498,7 +4541,6 @@ function returnFromUpgrade() {
     : fallbackView;
   const targetSection = targetView === "inputView" ? upgradeReturnLocation.section : "";
   goTo(targetView, targetSection);
-  scrollToWorkspaceSection(targetSection);
 }
 
 function bindGotoButtons() {
@@ -4512,7 +4554,6 @@ function bindGotoButtons() {
       const sectionId = button.dataset.focusSection;
       const allowMemberOnboarding = button.dataset.allowMemberOnboarding === "true";
       goTo(button.dataset.goto, sectionId || "", button.dataset.memberNav || "", { allowMemberOnboarding });
-      scrollToWorkspaceSection(sectionId);
     });
   });
 }
@@ -4550,7 +4591,7 @@ function bindEvents() {
   q("#refreshDashboardBtn")?.addEventListener("click", () => refreshLineSummary());
   document.querySelectorAll("[data-upgrade-back]").forEach((button) => button.addEventListener("click", returnFromUpgrade));
   document.querySelectorAll(".tab").forEach((tab) => {
-    tab.addEventListener("click", () => {goTo(tab.dataset.view, tab.dataset.focusSection || "", tab.dataset.memberNav || "");scrollToWorkspaceSection(tab.dataset.focusSection);});
+    tab.addEventListener("click", () => {goTo(tab.dataset.view, tab.dataset.focusSection || "", tab.dataset.memberNav || "");});
   });
   document.querySelectorAll("[data-scroll-target]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -4985,6 +5026,7 @@ function decorateLedger(){
  f('.journal-prompt').insertAdjacentHTML('afterbegin',glyph('lamp'));
  const tools=document.createElement('div');tools.className='tools';
  r.prepend(tools);tools.append(f('#dashboardRecentEntries'),f('.journal-steps'));
+ positionMonthClose();
  f('.journal-steps .ml-open').innerHTML='核對明細 <span aria-hidden="true">→</span>';
  f('.journal-steps').prepend(Object.assign(document.createElement('h3'),{textContent:s.monthKey===thisMonth?'本月核對進度':'當月核對進度'}));
  f('#dashboardRecentTitle').insertAdjacentHTML('afterbegin',glyph('edit'));
@@ -5265,6 +5307,13 @@ function decorateLedger(){
    paid.hidden=!detailed()||!premiumData.planningSeries;
    paid.innerHTML=paid.hidden?'':`<div class="rtitle">${tabs('paid',choices)}</div><div class="rbody">${view(ui.paid,true)}</div>`;
  }
+ function pulse(element, offset=3) {
+   if (!element?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+   element.animate([
+     {opacity:.67, transform:'translateY('+offset+'px)'},
+     {opacity:1, transform:'translateY(0)'}
+   ], {duration:190, easing:'cubic-bezier(.2,.7,.2,1)'});
+ }
  function boot(){
    document.addEventListener('click',async e=>{
      const b=e.target.closest('.warm-report button,.rmini');
@@ -5277,7 +5326,13 @@ function decorateLedger(){
        if(!['flow','health','plan'].includes(page))return;
        if(plus){ui.paid=page;await goTo('paidReportView','','report')}
        else {ui.page=page;await goTo('freeReportView','','report')}
-       display();return;
+       display();
+       const report=plus?q('#journalDetails'):q('#journalReport');
+       if (b.closest('.rtabs') && report.closest('.view.is-active')) {
+         if (e.detail===0) report.querySelector('.rtabs [aria-pressed="true"]')?.focus({preventScroll:true});
+         pulse(report.querySelector('.rbody'));
+       }
+       return;
      }
      if(b.dataset.act==='entry')return goTo('dashboardView','dashboardRecentEntries','ledger');
      if(b.dataset.act==='edit')return edit();
@@ -5287,12 +5342,19 @@ function decorateLedger(){
        ui[key]=Number(b.dataset[key]);const r=model();
        for(const el of b.parentNode.children)el.setAttribute('aria-pressed',String(el===b));
        q('#rfigure').innerHTML=plot(r);q('#ryears').innerHTML=tableBlock(r);
+       pulse(q('#rfigure .rprojection-amount'));
      }
    });
    document.addEventListener('change',e=>{
      if(!e.target.matches('#journalReport [data-task]'))return;
      const boxes=ui.steps[selectedMonth()]??={};boxes[e.target.dataset.task]=e.target.checked;
+     const startWidth=q('#rtasks .rtrack b')?.getBoundingClientRect().width;
      const id=e.target.id;q('#rtasks').outerHTML=tasks(model());q('#'+id).focus({preventScroll:true});
+     const bar=q('#rtasks .rtrack b');
+     if (bar?.animate && startWidth!=null && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+       bar.animate([{width:startWidth+'px'}, {width:bar.getBoundingClientRect().width+'px'}], {duration:230,easing:'ease-out'});
+     }
+     pulse(q('#rtasks .rsub'),2);
    });
  }
  function dashboard(){decorateLedger();if(authState.authenticated)refreshMini()}

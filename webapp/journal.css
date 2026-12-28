@@ -1322,3 +1322,211 @@ body .app-header #lineLoginBtn{border-radius:12px;padding:0 14px}
  #dashboardContent .report-cashflow-grid{gap:12px 15px}
  #dashboardContent .journal-scene .hills{mask-image:linear-gradient(90deg,transparent,#0002 28%,#000 77%)}
 }
+
+/* A1 / B2 • paper, walnut, ink and slate. Loaded only for the after view. */
+:root{--body:#f8f3ea;--paper:#fffefa;--head:#503423;--deep:#382419;--ink:#2c2622;--action:#335a75;--focus:#235d83;--danger:#963c2a;--tint:#e9f0f4;--line:#ded2c2;--muted:#69594c;--control:12px;--panel:18px;--art-shadow:0 5px 18px #452f1708,0 1px 2px #452f1705}
+body.journal-theme{background:#f8f3ea;color:var(--ink);font-variant-numeric:tabular-nums}
+body .app-header.brand-nav{background:#fffaf3fa;border-bottom:1px solid #e6dacc;backdrop-filter:blur(12px)}
+body .app-header.brand-nav.is-scrolled{box-shadow:0 2px 12px #53371a08}
+body .app-header .brand h1{letter-spacing:-.04em}
+body .app-header .brand p{letter-spacing:.12em}
+body :is(.app-view,.warm-report,.rmodal,.panel) :is(input:not([type=checkbox],[type=radio]),select,textarea){border-color:#b7a797;background-color:var(--paper);border-radius:11px;color:#332c25;min-height:46px;font-size:16px}
+body :is(input,select,textarea,button,summary,a):focus-visible,body #dashboardView :is(button,input,summary):focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+body .app-view .section-title h2,body .view :is(h3,h4),body #legacyClaimTitle,body #landingTitle{text-wrap:balance}
+body .app-view :is(p,li,small){text-wrap:pretty}
+body #memberLineLoginBtn,body #lineLoginBtn,body #upgradeView #manualPaymentOpen,body #upgradeView .primary-button,body #quickLedgerForm .primary-button,body .warm-report .rprimary,body .rmodal .rprimary{background:#335a75;color:#fff;border-color:#335a75;border-radius:12px;box-shadow:0 2px 5px #22435916}
+body #memberLineLoginBtn:hover,body #lineLoginBtn:hover,body #upgradeView .primary-button:hover,body #quickLedgerForm .primary-button:hover,body .warm-report .rprimary:hover{background:#264b65}
+body #memberAuthGate{border:1px solid var(--line);border-radius:20px;background:var(--paper);box-shadow:var(--art-shadow)}
+body #landingView .journal-cta{background:var(--action);color:#fff;border-radius:12px}
+#landingView .journal-kicker{letter-spacing:.115em}
+#landingView .journal-example{border-color:#d8cab8}
+body #dashboardContent :is(.journal-balance,.tools,.rmini,.journal-history,.journal-categories),body .warm-report .rcard,body .app-view .panel:not(.report-detail-stack .panel),body #plans .plan-card,body .calendar-card{box-shadow:var(--art-shadow);border-radius:var(--panel);border-color:var(--line)}
+body #dashboardContent .journal-balance{box-shadow:0 5px 12px #462e1d0d}
+body #dashboardContent .journal-prompt{line-height:1.6;font-size:14px}
+#dashboardContent .journal-invest{font-variant-numeric:tabular-nums}
+body #dashboardContent :is(.tools,.journal-history){background:var(--paper)}
+body #dashboardContent #ledgerSentence{background:#fcfaf5}
+body #dashboardContent #ledgerPreview{line-height:1.55;min-height:1.55em;margin-top:8px;font-size:14px;display:block}
+body #dashboardContent #ledgerPreview.entry-alert{color:var(--danger);font-weight:600}
+body #quickLedgerStatus[hidden]{display:none!important}
+body #dashboardContent .journal-manual summary{color:var(--action);font-weight:600}
+body #dashboardContent .journal-steps{margin-bottom:0}
+body #dashboardContent .tools>.month-close-summary{box-shadow:none;background:#f7f3eb;border:0;border-radius:12px;margin:10px 0 0;padding:14px 16px}
+body #dashboardContent .tools>.month-close-summary :is(h3,p,small){margin-block:3px;line-height:1.6}
+body #dashboardContent .tools>.month-close-summary h3{font-size:17px}
+body #dashboardContent .tools>.month-close-summary button{display:block;margin:4px 0 0;padding:0;min-height:44px;color:var(--action)}
+body #dashboardContent .journal-lines li{border-color:#e9dfd1}
+body #dashboardContent .journal-lines li b{font:600 18px/1.35 var(--digits);font-variant-numeric:tabular-nums;color:var(--danger)}
+body #dashboardContent .journal-lines li b.inflow{color:var(--action)}
+body #dashboardContent .journal-lines li .journal-actions{margin:0;gap:8px;display:flex}
+body #dashboardContent .journal-lines .journal-actions button{width:44px;height:44px;min-width:44px;min-height:44px;border-radius:12px}
+body #dashboardContent .journal-actions [data-edit-entry]{color:#335a75;background:#eaf0f3}
+body #dashboardContent .journal-actions [data-delete-entry]{color:#903b2a;background:#fbf0e9}
+@media(max-width:700px){
+ body #dashboardContent .journal-lines li,body #dashboardContent .journal-lines li:has(b[data-wide]){display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:9px 8px;align-items:center;padding-block:14px}
+ body #dashboardContent .journal-lines li>.typeglyph{display:none}
+ body #dashboardContent .journal-lines li>div:not(.journal-actions){display:contents}
+ body #dashboardContent .journal-lines li strong{grid-area:1/1/2/2;overflow-wrap:anywhere;font-size:16px;line-height:1.45}
+ body #dashboardContent .journal-lines li>b,body #dashboardContent .journal-lines li:has(b[data-wide])>b{grid-area:1/2/2/3;justify-self:end;text-align:right;white-space:nowrap}
+ body #dashboardContent .journal-lines li small,body #dashboardContent .journal-lines li:has(b[data-wide]) small{grid-area:2/1/3/2;font-size:13px;line-height:1.5;color:#655445}
+ body #dashboardContent .journal-lines li .journal-actions,body #dashboardContent .journal-lines li:has(b[data-wide]) .journal-actions{grid-area:2/2/3/3;justify-self:end;align-self:start}
+ body #dashboardContent .journal-history{padding:12px clamp(14px,4.5vw,22px)}
+ body #dashboardContent .journal-lines .journal-actions svg{width:19px;height:19px}
+}
+body .member-bottom-nav{border-top:1px solid #dacdbc;box-shadow:0 -5px 20px #43290e08;background:#fffefaFA}
+body .member-bottom-nav .member-nav-item{min-height:52px;font-size:13px;letter-spacing:.02em;border-radius:12px;gap:4px}
+body .member-bottom-nav .member-nav-item span{font-size:inherit;white-space:nowrap;line-height:1.35}
+body .member-bottom-nav .member-nav-item[aria-current=page]{background:#e6eff4;color:#294e68;font-weight:700}
+body :is(#dashboardRecentEntries,#etfAllocationSection,#householdCashflowSection,#priceChartControls,#memberAuthGate,#solutionPanel,#aboutDino,#quickCheckPanel){scroll-margin-top:calc(var(--dock,64px) + 14px)}
+body #manualPaymentPanel h3,body .journal-receipt,body .app-view :is(button,summary,input,select){scroll-margin-block:calc(var(--dock,64px) + 12px) 96px}
+body :is(#dashboardContent .ml-link,.ml-open,#mlList [data-modify]){color:var(--action)}
+body #mlList .ml-tick[aria-pressed=true]{color:#246044}
+body :is(.ml-progress progress,.rtrack){border-radius:12px}
+body #mlList :is(strong,b){font-variant-numeric:tabular-nums}
+body .app-view :is(.plan-card,.report-card,.table-panel,.panel){border-color:var(--line);background:var(--paper)}
+body #upgradeView .plan-card.highlight{border:2px solid var(--action);background:#fffefa;box-shadow:var(--art-shadow)}
+body #upgradeView .price{color:#503423;font-family:var(--digits);letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+body #upgradeView #manualPaymentOpen.secondary-open{background:var(--tint);border:1px solid #bdcfd9;color:#294f6b;box-shadow:none}
+body #upgradeView #manualPaymentPanel{border:1px solid var(--line);border-radius:18px;background:#fffefa;padding:clamp(16px,4vw,28px);box-shadow:var(--art-shadow)}
+body #manualPaymentPanel :is(#manualCreate,#manualRefresh,#manualReport,button[type=submit]){display:block;width:100%;min-height:48px;margin:12px 0 0;border-radius:12px}
+body #manualPaymentPanel #manualRefresh{background:transparent;color:var(--action);border:1px solid #9bafba}
+body #manualPaymentPanel #manualPaymentError:empty{display:none}
+body #manualPaymentPanel .payment-steps{display:flex;flex-wrap:wrap;gap:5px 14px;align-items:center;background:#f7f2ea;border-radius:12px;padding:12px;color:var(--head);font-size:15px}
+body #upgradeView :is(.section-title p,.plan-card p,#manualPaymentPanel p){line-height:1.65;text-wrap:pretty}
+body #paidReportView>.button-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:18px auto 28px;max-width:1080px;padding-top:18px;border-top:1px solid var(--line)}
+body #paidReportView>.button-row button{font-size:15px;padding:10px 6px;margin:0;min-height:46px;color:var(--action);box-shadow:none;background:#fffefa;border:1px solid #adbfca;border-radius:12px;white-space:normal;width:100%}
+body .warm-report .rtabs{gap:10px;border-color:#d8cdbc}
+body .warm-report .rtabs button{color:#665446;border-radius:0}
+body .warm-report .rtabs button[aria-pressed=true]{color:#274d68;border-bottom-color:#335a75}
+body .warm-report .rhero{box-shadow:0 4px 14px #5434240e}
+body .warm-report .roptions{background:#f4eee4;border-radius:12px;padding:4px}
+body .warm-report .roptions button{border-radius:9px;min-height:44px}
+body .warm-report .roptions button[aria-pressed=true]{background:#335a75;color:white;box-shadow:0 2px 4px #2f485d1c}
+body .warm-report .rprojection-amount{padding:12px 14px;margin-top:14px;border:0;background:#edf3f5;border-radius:13px;color:#435969}
+body .warm-report .rprojection-amount>div{margin-bottom:0}
+body .warm-report .rprojection-amount strong{color:#244a64;font-variant-numeric:tabular-nums}
+body .warm-report .rprojection-amount b{color:#884529}
+body .warm-report #rtasks .rsub{display:block;min-height:3.3em;line-height:1.65;font-size:14px}
+body .warm-report #rtasks:has(.rtrack[aria-valuenow="100"]) .rsub{color:#435b42;font-weight:600}
+body .warm-report .rchecks label{padding-block:6px}
+body .warm-report .rchecks label:has(:checked){color:#30574b}
+body .warm-report .rchecks label input:checked+span{background:#35624f;border-color:#35624f}
+body #freeReport .workspace-nav,body #paidReport .workspace-nav{box-shadow:none;border:0;border-bottom:1px solid var(--line);background:transparent;border-radius:0;padding:8px 0 14px;margin:0}
+body .report-layout .workspace-tab,body .report-layout .workspace-tab.is-active{min-height:44px;padding:7px 12px;border-color:transparent;border-radius:10px;background:none;color:var(--action);font-weight:500}
+body .report-layout .workspace-tab.is-active{background:#e7eef1;font-weight:650}
+body .report-layout .report-card h3,body .app-view .panel h3{color:var(--head);font-weight:650}
+body :is(#paidReport,#freeReport) .report-card{border-radius:18px;box-shadow:var(--art-shadow)}
+body :is(#paidReport,#freeReport) :is(.metric strong,.kv strong,.amount){font-family:var(--digits);font-variant-numeric:tabular-nums}
+body .app-view .holding-row{background:var(--paper);border-radius:16px;border:1px solid var(--line)}
+body .app-view .holding-primary input{font-size:18px;font-weight:650;font-variant-numeric:tabular-nums}
+body .app-view .holding-primary [data-holding-amount]{text-align:right}
+body .app-view .holding-identity :is(small,span){font-weight:400;color:#69594c;line-height:1.65}
+body .app-view .holding-identity strong{color:#503423;font-size:17px}
+body #profileForm label:has(.field-unit){position:relative}
+body #profileForm label:has(.field-unit) input{padding-right:44px}
+.field-unit{position:absolute;bottom:11px;right:16px;font-size:14px;color:#69594c;pointer-events:none;font-weight:400}
+body #memberIdentity,body #legacyClaimPanel,body .disclaimer,body #exampleReportBtn{width:min(1040px,calc(100% - 40px));margin-inline:auto;overflow-wrap:anywhere}
+body #memberIdentity:not(:empty){margin-top:32px;border-top:1px solid var(--line);padding:22px 0 12px;color:#69594c;font-size:14px}
+body #legacyClaimPanel{background:#f3ede4;box-shadow:none;border:1px solid var(--line);border-radius:18px;padding:18px}
+body #legacyClaimPanel h2{font-size:19px}
+body #exampleReportBtn:not([hidden]){display:block;margin-block:16px;font-size:15px}
+body #simulationTable{overflow-x:auto;overscroll-behavior-x:contain;background:linear-gradient(90deg,#fffefa 60%,transparent) right/30px 100% local no-repeat,linear-gradient(90deg,transparent,#543a2022) right/12px 100% scroll no-repeat,#fffefa}
+body #simulationTable :is(td,th){text-align:right;padding-inline:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+body #simulationTable :is(td,th):first-child{text-align:left;position:sticky;left:0;z-index:1;background:#faf4ea;box-shadow:2px 0 5px #4b351412;color:#503423}
+body #cashflowCalendar .calendar-card{align-self:start}
+body #cashflowCalendar .current-month{border-color:#335a75;box-shadow:inset 3px 0 #335a75}
+body #cashflowCalendar .quiet-month{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#f6f1e9;padding:12px 16px;box-shadow:none;border-radius:12px;min-height:48px;color:#685849}
+body #cashflowCalendar .quiet-month h3{font:600 16px var(--sans);margin:0;color:inherit}
+body #cashflowCalendar .quiet-month::after{content:"尚無記錄";font-size:14px}
+body #cashflowCalendar .quiet-month>.kv,body #cashflowCalendar .quiet-month>p.empty-reminder{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:700px){
+ body .app-view .section-title{margin-bottom:14px;gap:8px}
+ body #paidReportView .section-title p,body #freeReportView .section-title p{font-size:14px;line-height:1.55;margin-top:4px}
+ body #paidReportView .section-title h2,body #freeReportView .section-title h2{font-size:25px}
+ body #paidReportView>.button-row{gap:6px}
+ body #paidReportView>.button-row button{font-size:14px;padding-inline:2px}
+ body .warm-report .rtitle{margin-bottom:12px}
+ body .warm-report .rtabs{margin-top:0}
+ body .warm-report .rchoose{margin:10px 0}
+ body .warm-report .roptions{margin-top:3px}
+ body #journalDetails .rwhat{padding:16px}
+ body #journalDetails .rwhat .rline{margin-bottom:6px}
+ body #journalDetails .rprojection-amount strong{font-size:29px}
+ body #journalDetails .rprojection-amount{padding:10px 12px;margin-top:12px}
+ body #journalDetails .rprojection-amount b{font-size:14px}
+ body #journalDetails .rprojection-amount>div{gap:2px 8px}
+ body #cashflowCalendar{gap:10px}
+}
+@media(max-width:360px),(max-height:720px) and (max-width:700px){
+ body #paidReportView.app-view{padding-top:10px}
+ body #paidReportView .section-title{margin-bottom:4px}
+ body #paidReportView .section-title h2{font-size:22px}
+ body #paidReportView .section-title p{font-size:13px;line-height:1.4}
+ body #journalDetails .rwhat{padding:12px}
+ body .warm-report .rchoose{margin:5px 0}
+ body #journalDetails .rprojection-amount{margin-top:7px;padding:7px 9px}
+ body #journalDetails .rprojection-amount strong{font-size:24px}
+ body #journalDetails .rprojection-amount>div{margin-top:2px}
+ body #journalDetails .rwhat .rline h3{font-size:16px}
+ body .warm-report .roptions button{font-size:14px;padding-inline:3px}
+ body .member-bottom-nav .member-nav-item{font-size:12px}
+}
+@media(prefers-reduced-motion:no-preference){
+ body .member-nav-item,body .view button,body .app-header button{transition:background-color .16s ease,color .16s ease,box-shadow .16s ease}
+ body .view button:not(:disabled):active,body .member-nav-item:active{transform:scale(.985)}
+ body #dashboardContent .journal-receipt:not([hidden]){animation:confirmEntry .26s ease-out}
+ body .ml-progress progress::-webkit-progress-value{transition:width .22s ease-out}
+ body .warm-report #rtasks .rtrack{animation:none}
+ body .warm-report #rtasks .rchecks label span{transition:background-color .18s ease,border-color .18s ease}
+ body #manualPaymentPanel:not([hidden]){animation:confirmEntry .2s ease-out}
+ @keyframes confirmEntry{from{opacity:.5;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+}
+@media(prefers-reduced-motion:reduce){html,body,body *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+@media print{#paidReportView>.button-row,body #memberIdentity,body #legacyClaimPanel,body #exampleReportBtn{display:none!important}}
+/* Keep the original photography and give the invitation a quiet, continuous surface. */
+body #landingView .journal-hero-photo{border-radius:20px 20px 0 0;box-shadow:0 4px 12px #59381b09;display:block}
+body #landingView .journal-intro #landingTitle span{color:#874724}
+body #landingView .journal-intro p{color:#69594c;font-size:clamp(14px,1.35vw,17px);line-height:1.65}
+body #landingView .journal-invitation{margin-top:0;background:#fffefa;padding:clamp(18px,3vw,36px);border-radius:0 0 20px 20px;box-shadow:0 6px 22px #52351f0c;border:1px solid #e5d8c9;border-top:0}
+body #landingView .journal-invitation h3{line-height:1.48;text-wrap:balance}
+body #landingView .journal-invitation p{margin-top:8px;line-height:1.7}
+body #landingView .journal-cta{min-height:52px;box-shadow:0 3px 6px #335a751a}
+body #landingView .journal-cta:active{background:#254761}
+body #landingView .example-label{background:#efe4d3;color:#69462d;border-radius:8px;font-size:13px}
+body #cashflowCalendar .quiet-month{display:grid;grid-template-columns:1fr auto;gap:6px 10px}
+body #cashflowCalendar .quiet-month::after{grid-area:1/2}
+body #cashflowCalendar .quiet-month details{grid-column:1/-1;font-size:14px;margin:0;overflow-wrap:anywhere}
+body #cashflowCalendar .quiet-month details summary{display:list-item;min-height:36px;padding-block:6px;color:var(--action)}
+body #cashflowCalendar .quiet-month details li{line-height:1.6}
+body #dashboardContent #dashboardRecentEntries,body #dashboardContent .journal-history{scroll-margin-top:calc(var(--dock,64px) + 14px)!important}
+body #dashboardContent #dashboardRecentEntries {gap:8px}
+body #dashboardContent .journal-steps{margin-top:15px;padding-top:15px}
+body #dashboardContent .journal-fast>div{gap:8px}
+body #dashboardContent .journal-steps>.ml-open{font-size:15px}
+body #dashboardContent .tools .month-close-summary .month-close-conclusion{font-size:16px;color:var(--head)}
+body #dashboardContent .tools .month-close-summary small{font-size:14px}
+body #dashboardContent .journal-receipt{background:#e7f1ec;color:#265340}
+body #manualPaymentPanel .payment-steps{line-height:1.45}
+body #manualPaymentPanel #manualCreate{background:#335a75;color:white}
+body #manualPaymentPanel .payment-reference{overflow-wrap:anywhere}
+@media(max-width:700px){
+ body #landingView .journal-hero-photo{height:clamp(170px,52vw,225px)}
+ body #landingView .journal-invitation{gap:16px}
+ body #landingView .journal-invitation h3{font-size:clamp(19px,5.25vw,23px)}
+ body #landingView .journal-intro{padding:21px 0 18px}
+ body #landingView .journal-example{padding-top:27px}
+ body #landingView .journal-invitation .journal-cta{display:flex;width:100%;justify-content:space-between;padding-inline:20px}
+ body #manualPaymentPanel .payment-steps{font-size:14px}
+ body #manualPaymentPanel p{font-size:15px}
+}
+@media(max-width:365px){
+ body #landingView .journal-intro p{font-size:13px;letter-spacing:0}
+ body #landingView .journal-invitation{padding:15px}
+ body #landingView .journal-invitation .journal-cta{font-size:15px;padding-inline:14px}
+ body #journalDetails .rwhat .rline{margin-bottom:2px}
+ body #journalDetails .roptions{padding:2px}
+ body #journalDetails .rwhat .rchoose{margin:3px 0}
+ body #journalDetails .rwhat .rchoose>span{font-size:13px}
+ body #paidReportView .section-title p{margin-block:2px}
+ body #journalDetails .rtitle{margin-bottom:8px}
+}
